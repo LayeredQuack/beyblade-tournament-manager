@@ -1,0 +1,12 @@
+<div style="text-align: center; padding: 30px;">
+  <h1>Beyblade Tournament Tool</h1>
+    <div>
+      <p>Status: {{ status }}</p>
+      <button type="button" (click)="sendTest()">Send Test Message</button>
+      <ul>
+        @for (msg of messages; track $index) {
+          <li>{{ msg }}</li>
+        }
+      </ul>
+    </div>
+</div>

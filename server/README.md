@@ -20,3 +20,38 @@ ASP.NET Core backend responsible for authoritative tournament state, socket/hub 
 - [ ] Serve Angular 21 build output from ASP.NET Core.
 - [ ] Implement tournament creation, match result recording, Swiss pairing, standings calculation, and single-elimination bracket progression.
 - [ ] Expose endpoints/queries for active tournament progress and past tournaments.
+
+Swiss progression
+Tournament status = Swiss
+
+If current Swiss round is not the final Swiss round:
+    Generate next Swiss pairings.
+    Increment current_round.
+
+If current Swiss round is final and top_cut_size = 0:
+    Mark tournament Completed.
+
+If current Swiss round is final and top_cut_size > 0:
+    Load final standings.
+    Select the top top_cut_size players.
+    Seed them by final standing rank.
+    Create opening TopCut bracket matches.
+    Set tournament status = TopCut.
+    Set current_round = 1.
+Direct-elimination progression
+Tournament status = TopCut
+current_round = 1
+
+Create opening bracket at tournament creation.
+Persist byes as completed matches.
+Once all matches in the round are complete:
+    Generate the next TopCut round from winners.
+
+When two semifinal matches are complete:
+    Generate the final.
+    If includeThirdPlaceMatch = true:
+        Generate the ThirdPlace match from semifinal losers.
+
+When final is complete:
+    If no third-place playoff exists, mark tournament Completed.
+    If a third-place playoff exists, wait until it is also complete.

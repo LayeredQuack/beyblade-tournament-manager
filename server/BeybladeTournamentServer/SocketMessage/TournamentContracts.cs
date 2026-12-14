@@ -1,0 +1,79 @@
+using System;
+using System.Collections.Generic;
+
+namespace BeybladeTournamentServer.SocketMessage;
+
+/// <summary>
+/// Basic tournament information used in history and tournament lists.
+/// </summary>
+public sealed record TournamentSummary(
+    long Id,
+    string Name,
+    string Status,
+    int SwissRoundsTotal,
+    int CurrentRound,
+    int TopCutSize,
+    int PlayerCount,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset? CompletedAt);
+
+/// <summary>
+/// A player registered in one specific tournament.
+///
+/// EntryId corresponds to tournament_entries.id.
+/// PlayerId corresponds to players.id.
+///
+/// This replaces the earlier TournamentEntrant name.
+/// </summary>
+public sealed record TournamentPlayer(
+    long EntryId,
+    long PlayerId,
+    string Username,
+    string DisplayName,
+    string? ProfilePictureUrl,
+    int Seed,
+    bool IsEliminated);
+
+/// <summary>
+/// Server-calculated tournament standings for one player.
+/// </summary>
+public sealed record TournamentStanding(
+    int Rank,
+    TournamentPlayer Player,
+    int Wins,
+    int Losses,
+    int Byes,
+    int PointsGiven,
+    int PointsReceived,
+    int PointDifferential);
+
+/// <summary>
+/// One Swiss or top-cut match.
+///
+/// Player2 is null for a bye.
+/// WinnerEntryId is null until a normal match is completed.
+/// </summary>
+public sealed record TournamentMatch(
+    long Id,
+    long TournamentId,
+    string Stage,
+    int RoundNumber,
+    int BracketSlot,
+    TournamentPlayer Player1,
+    TournamentPlayer? Player2,
+    long? WinnerEntryId,
+    int? Player1Points,
+    int? Player2Points,
+    bool IsBye,
+    bool IsCompleted,
+    DateTimeOffset? CompletedAt);
+
+/// <summary>
+/// Full tournament view used by the tournament management screen,
+/// bracket page, and historical tournament review page.
+/// </summary>
+public sealed record TournamentSnapshot(
+    TournamentSummary Tournament,
+    IReadOnlyList<TournamentPlayer> Players,
+    IReadOnlyList<TournamentStanding> Standings,
+    IReadOnlyList<TournamentMatch> Matches);

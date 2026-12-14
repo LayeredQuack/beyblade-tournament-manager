@@ -2,9 +2,10 @@ import { Component, OnInit, OnDestroy } from '@angular/core';
 import { WebSocketService } from '../services/web-socket.service';
 import { Subscription } from 'rxjs';
 import { RouterOutlet } from '@angular/router'
+import { TournamentSetupComponent } from '../components/tournament-setup.component';
 
 @Component({
-  imports: [],
+  imports: [TournamentSetupComponent],
   selector: 'app-root',
   styleUrl: './app.less',
   templateUrl: './app.html',

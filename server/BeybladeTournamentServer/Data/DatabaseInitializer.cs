@@ -1,0 +1,84 @@
+using Microsoft.Data.Sqlite;
+
+namespace BeybladeTournamentServer.Data;
+
+public class DatabaseInitializer
+{
+    private readonly string _connectionString;
+    private readonly ILogger<DatabaseInitializer> _logger;
+
+    public DatabaseInitializer(IConfiguration configuration, ILogger<DatabaseInitializer> logger)
+    {
+        _connectionString = configuration.GetConnectionString("TournamentDb")
+            ?? throw new InvalidOperationException("Missing ConnectionStrings:TournamentDb");
+        _logger = logger;
+    }
+
+    public async Task InitializeAsync(CancellationToken cancellationToken = default)
+    {
+        const string schemaSql = """
+            PRAGMA foreign_keys = ON;
+
+            CREATE TABLE IF NOT EXISTS players (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                username TEXT NOT NULL UNIQUE,
+                display_name TEXT NOT NULL,
+                created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
+            );
+
+            CREATE TABLE IF NOT EXISTS tournaments (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'Swiss',
+                swiss_rounds_total INTEGER NOT NULL DEFAULT 4,
+                current_round INTEGER NOT NULL DEFAULT 1,
+                top_cut_size INTEGER NOT NULL DEFAULT 8,
+                created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
+                completed_at TEXT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS tournament_entries (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                tournament_id INTEGER NOT NULL,
+                player_id INTEGER NOT NULL,
+                seed INTEGER NOT NULL DEFAULT 0,
+                wins INTEGER NOT NULL DEFAULT 0,
+                losses INTEGER NOT NULL DEFAULT 0,
+                byes INTEGER NOT NULL DEFAULT 0,
+                points_given INTEGER NOT NULL DEFAULT 0,
+                points_received INTEGER NOT NULL DEFAULT 0,
+                is_eliminated INTEGER NOT NULL DEFAULT 0,
+                UNIQUE (tournament_id, player_id),
+                FOREIGN KEY (tournament_id) REFERENCES tournaments(id) ON DELETE CASCADE,
+                FOREIGN KEY (player_id) REFERENCES players(id) ON DELETE CASCADE
+            );
+
+            CREATE TABLE IF NOT EXISTS matches (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                tournament_id INTEGER NOT NULL,
+                stage TEXT NOT NULL DEFAULT 'Swiss',
+                round_number INTEGER NOT NULL,
+                bracket_slot INTEGER NOT NULL,
+                player1_entry_id INTEGER NOT NULL,
+                player2_entry_id INTEGER NULL,
+                winner_entry_id INTEGER NULL,
+                player1_points INTEGER NOT NULL DEFAULT 0,
+                player2_points INTEGER NOT NULL DEFAULT 0,
+                is_completed INTEGER NOT NULL DEFAULT 0,
+                completed_at TEXT NULL,
+                FOREIGN KEY (tournament_id) REFERENCES tournaments(id) ON DELETE CASCADE,
+                FOREIGN KEY (player1_entry_id) REFERENCES tournament_entries(id),
+                FOREIGN KEY (player2_entry_id) REFERENCES tournament_entries(id),
+                FOREIGN KEY (winner_entry_id) REFERENCES tournament_entries(id)
+            );
+            """;
+
+        await using var connection = new SqliteConnection(_connectionString);
+        await connection.OpenAsync(cancellationToken);
+
+        await using var command = new SqliteCommand(schemaSql, connection);
+        await command.ExecuteNonQueryAsync(cancellationToken);
+
+        _logger.LogInformation("SQLite tournament database initialized successfully.");
+    }
+}

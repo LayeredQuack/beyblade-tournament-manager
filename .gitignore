@@ -259,3 +259,4 @@ client/.angular
 client/node_modules
 client/.angular
 client/dist
+server/BeybladeTournamentServer/beyblade.db

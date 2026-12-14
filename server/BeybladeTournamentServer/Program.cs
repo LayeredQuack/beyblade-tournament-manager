@@ -1,13 +1,18 @@
 using System.Net.WebSockets;
 using System.Text;
+using System.Text.Json;
+using BeybladeTournamentServer.Data;
+using BeybladeTournamentServer.Models;
+using BeybladeTournamentServer.Services;
 using Microsoft.Extensions.FileProviders;
 
 var builder = WebApplication.CreateBuilder(args);
 
 // ========== Services ==========
-// Register Beyblade tournament services, DbContext, and hubs here as you build them.
+builder.Services.AddSingleton<DatabaseInitializer>();
+builder.Services.AddSingleton<TournamentStoreService>();
 
-// CORS (needed while developing or hosting Angular separately)
+// CORS (needed while developing or if you ever host Angular separately)
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("AllowAngularClient", policy =>
@@ -17,6 +22,10 @@ builder.Services.AddCors(options =>
 });
 
 var app = builder.Build();
+
+// ========== Initialize Database ==========
+var dbInitializer = app.Services.GetRequiredService<DatabaseInitializer>();
+await dbInitializer.InitializeAsync(app.Lifetime.ApplicationStopping);
 
 // ========== Middleware ==========
 app.UseCors("AllowAngularClient");
@@ -35,12 +44,13 @@ app.Map("/ws", async context =>
     using var webSocket = await context.WebSockets.AcceptWebSocketAsync();
     app.Logger.LogInformation("Angular client connected via WebSocket");
 
+    var storeService = context.RequestServices.GetRequiredService<TournamentStoreService>();
     var buffer = new byte[1024 * 4];
 
     while (webSocket.State == WebSocketState.Open)
     {
         var result = await webSocket.ReceiveAsync(
-            new ArraySegment<byte>(buffer), CancellationToken.None);
+            new ArraySegment<byte>(buffer), context.RequestAborted);
 
         if (result.MessageType == WebSocketMessageType.Close)
         {
@@ -56,8 +66,12 @@ app.Map("/ws", async context =>
             string message = Encoding.UTF8.GetString(buffer, 0, result.Count);
             app.Logger.LogInformation("Received from Angular: {Message}", message);
 
-            // Echo back with prefix
-            string response = $"server: {message}";
+            string response = await HandleTextMessageAsync(
+                message,
+                storeService,
+                app.Logger,
+                context.RequestAborted);
+
             await webSocket.SendAsync(
                 new ArraySegment<byte>(Encoding.UTF8.GetBytes(response)),
                 WebSocketMessageType.Text,
@@ -115,3 +129,65 @@ int port = builder.Configuration.GetValue<int>("Port", 5000);
 app.Urls.Add($"http://0.0.0.0:{port}");   // listen on all interfaces
 
 app.Run();
+
+static async Task<string> HandleTextMessageAsync(
+    string message,
+    TournamentStoreService storeService,
+    ILogger logger,
+    CancellationToken cancellationToken)
+{
+    try
+    {
+        var envelope = JsonSerializer.Deserialize<SocketEnvelope>(message);
+
+        if (string.Equals(envelope?.Type, "start-tournament", StringComparison.OrdinalIgnoreCase))
+        {
+            var startRequest = JsonSerializer.Deserialize<StartTournamentMessage>(message);
+            if (startRequest is null)
+            {
+                return JsonSerializer.Serialize(new
+                {
+                    type = "error",
+                    message = "Invalid start-tournament payload."
+                });
+            }
+
+            var created = await storeService.CreateTournamentAsync(startRequest, cancellationToken);
+
+            return JsonSerializer.Serialize(new
+            {
+                type = "tournament-created",
+                tournamentId = created.TournamentId,
+                tournamentName = created.TournamentName,
+                swissRounds = created.SwissRounds,
+                topCutSize = created.TopCutSize,
+                playerCount = created.PlayerCount
+            });
+        }
+    }
+    catch (ArgumentException ex)
+    {
+        logger.LogWarning(ex, "Validation error handling WebSocket message");
+        return JsonSerializer.Serialize(new
+        {
+            type = "error",
+            message = ex.Message
+        });
+    }
+    catch (JsonException ex)
+    {
+        logger.LogWarning(ex, "JSON parse error on WebSocket message");
+        return $"server: {message}";
+    }
+    catch (Exception ex)
+    {
+        logger.LogError(ex, "Error handling WebSocket message");
+        return JsonSerializer.Serialize(new
+        {
+            type = "error",
+            message = "Failed to process tournament request."
+        });
+    }
+
+    return $"server: {message}";
+}

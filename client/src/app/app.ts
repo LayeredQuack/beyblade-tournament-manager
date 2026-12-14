@@ -1,41 +1,28 @@
-import { Component, OnInit, OnDestroy } from '@angular/core';
-import { WebSocketService } from '../services/web-socket.service';
-import { Subscription } from 'rxjs';
-import { RouterOutlet } from '@angular/router'
-import { TournamentSetupComponent } from '../components/tournament-setup.component';
+import { Component } from '@angular/core';
+import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { NgbNavModule } from '@ng-bootstrap/ng-bootstrap';
+
+interface NavTab {
+  id: string;
+  label: string;
+  path: string;
+}
 
 @Component({
-  imports: [TournamentSetupComponent],
   selector: 'app-root',
-  styleUrl: './app.less',
+  standalone: true,
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, NgbNavModule],
   templateUrl: './app.html',
+  styleUrl: './app.less'
 })
-export class App implements OnInit, OnDestroy {
-  status = 'disconnected';
-  messages: string[] = [];
-  private subs = new Subscription();
+export class App {
+  protected readonly title = 'Beyblade Tournament Manager';
+  protected readonly subtitle = 'Match Organizer';
 
-  constructor(private ws: WebSocketService) {}
-
-  ngOnInit(): void {
-    this.ws.connect();
-
-    this.subs.add(
-      this.ws.status$.subscribe(s => this.status = s)
-    );
-
-    this.subs.add(
-      this.ws.messages$.subscribe(msg => {
-        this.messages.push(msg);
-      })
-    );
-  }
-
-  sendTest(): void {
-    this.ws.send('Hello from Angular!');
-  }
-
-  ngOnDestroy(): void {
-    this.subs.unsubscribe();
-  }
+  protected readonly tabs: NavTab[] = [
+    { id: 'bracket', label: 'Bracket Page', path: '/bracket' },
+    { id: 'manage-tournament', label: 'Manage Tournament', path: '/manage-tournament' },
+    { id: 'manage-players', label: 'Manage Players', path: '/manage-players' },
+    { id: 'history', label: 'Tournament History', path: '/history' }
+  ];
 }

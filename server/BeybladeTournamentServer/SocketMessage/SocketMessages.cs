@@ -1,6 +1,6 @@
 using System.Text.Json.Serialization;
 
-namespace BeybladeTournamentServer.SocketMessage;
+namespace BeybladeTournamentServer.Models;
 
 public sealed record SocketEnvelope(
     [property: JsonPropertyName("type")] string Type

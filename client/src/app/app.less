@@ -1,0 +1,70 @@
+@arena-bg: #0b0f17;
+@arena-surface: #121826;
+@arena-surface-2: #182134;
+@arena-border: rgba(148, 163, 184, 0.16);
+@arena-accent: #38bdf8;
+@arena-accent-warm: #f59e0b;
+@arena-text: #e2e8f0;
+@arena-muted: #94a3b8;
+
+:host {
+  display: block;
+  min-height: 100vh;
+  background-color: @arena-bg;
+  color: @arena-text;
+}
+
+.arena-header {
+  background: linear-gradient(180deg, rgba(18, 24, 38, 0.96) 0%, rgba(11, 15, 23, 0.96) 100%);
+  border-bottom: 1px solid @arena-border;
+  backdrop-filter: blur(8px);
+
+  .arena-brand-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    border-radius: 8px;
+    background: fade(@arena-accent, 14%);
+    border: 1px solid fade(@arena-accent, 40%);
+    color: @arena-accent;
+    font-weight: 800;
+    letter-spacing: -0.03em;
+  }
+
+  .arena-nav.nav-tabs {
+    border-bottom: 1px solid @arena-border;
+    gap: 0.25rem;
+
+    .nav-link {
+      color: @arena-muted;
+      border: 1px solid transparent;
+      border-top-left-radius: 0.5rem;
+      border-top-right-radius: 0.5rem;
+      padding: 0.6rem 1rem;
+      font-weight: 500;
+      transition: color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
+
+      &:hover {
+        color: @arena-text;
+        background-color: fade(#ffffff, 4%);
+        border-color: transparent;
+      }
+
+      &.active {
+        color: #f8fafc;
+        background-color: @arena-surface;
+        border-color: @arena-border @arena-border @arena-surface;
+        border-top: 2px solid @arena-accent;
+      }
+    }
+  }
+}
+
+.arena-card {
+  background-color: @arena-surface;
+  border: 1px solid @arena-border;
+  border-radius: 0.75rem;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+}

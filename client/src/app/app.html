@@ -1,13 +1,45 @@
-<div style="text-align: center; padding: 30px;">
-  <h1>Beyblade Tournament Tool</h1>
-    <div>
-      <app-tournament-setup></app-tournament-setup>
-      <p>Status: {{ status }}</p>
-      <button type="button" (click)="sendTest()">Send Test Message</button>
-      <ul>
-        @for (msg of messages; track $index) {
-          <li>{{ msg }}</li>
-        }
-      </ul>
+<header class="arena-header sticky-top">
+  <div class="container-xl pt-3">
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 pb-3">
+      <a
+        class="d-flex align-items-center gap-2 text-decoration-none text-light"
+        routerLink="/bracket"
+      >
+        <span class="arena-brand-badge">
+          BX
+          <link rel="icon" type="image/x-icon" href="lq_logo.ico" />
+        </span>
+        <div>
+          <div class="fw-bold fs-5 lh-1">{{ title }}</div>
+          <small class="text-secondary">{{ subtitle }}</small>
+        </div>
+      </a>
+
+      <span class="badge rounded-pill text-bg-dark border border-info-subtle text-info px-3 py-2">
+        LIVE WS
+      </span>
     </div>
-</div>
+
+    <ul ngbNav class="nav nav-tabs arena-nav">
+      @for (tab of tabs; track tab.id) {
+        <li ngbNavItem class="nav-item">
+          <a
+            ngbNavLink
+            class="nav-link"
+            [routerLink]="tab.path"
+            routerLinkActive="active"
+            [routerLinkActiveOptions]="{ exact: false }"
+          >
+            {{ tab.label }}
+          </a>
+        </li>
+      }
+    </ul>
+  </div>
+</header>
+
+<main class="container-xl py-4">
+  <div class="arena-card p-3 p-md-4">
+    <router-outlet />
+  </div>
+</main>

@@ -24,7 +24,19 @@
             "tsConfig": "tsconfig.app.json",
             "inlineStyleLanguage": "less",
             "outputPath": "../server/www",
+            "assets": [
+              {
+                "glob": "**/*",
+                "input": "public"
+              },
+              {
+                "glob": "**/*",
+                "input": "src/assets",
+                "output": "assets"
+              }
+            ],
             "styles": [
+              "node_modules/bootstrap/dist/css/bootstrap.min.css",
               "src/styles.less"
             ]
           },

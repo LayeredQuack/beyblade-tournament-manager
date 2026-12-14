@@ -7,11 +7,11 @@ export const routes: Routes = [
   //   loadComponent: () =>
   //     import('./pages/bracket-page.component').then((m) => m.BracketPageComponent)
   // },
-  // {
-  //   path: 'manage-tournament',
-  //   loadComponent: () =>
-  //     import('./pages/manage-tournament-page.component').then((m) => m.ManageTournamentPageComponent)
-  // },
+  {
+    path: 'manage-tournament',
+    loadComponent: () =>
+      import('../components/pages/manage-tournament.component').then((m) => m.ManageTournamentComponent)
+  },
   // {
   //   path: 'manage-players',
   //   loadComponent: () =>

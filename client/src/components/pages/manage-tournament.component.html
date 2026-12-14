@@ -1,0 +1,230 @@
+<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-4">
+  <div>
+    <h2 class="h4 fw-bold mb-1">Manage Tournament</h2>
+    <p class="text-secondary mb-0 small">
+      Select an active tournament or configure a new Swiss, Swiss + Top Cut, or Direct Elimination bracket.
+    </p>
+  </div>
+</div>
+
+@if (errorMessage(); as err) {
+  <ngb-alert type="danger" (closed)="errorMessage.set(null)" class="mb-3">
+    {{ err }}
+  </ngb-alert>
+}
+
+@if (statusMessage(); as msg) {
+  <ngb-alert type="success" (closed)="statusMessage.set(null)" class="mb-3">
+    {{ msg }}
+  </ngb-alert>
+}
+
+<!-- Active Tournament Selector -->
+<section class="card bg-dark text-light border-secondary mb-4">
+  <div class="card-body">
+    <div class="row g-3 align-items-end">
+      <div class="col-md-6">
+        <label for="activeTournamentSelect" class="form-label fw-semibold">
+          Active Tournament
+        </label>
+        <select
+          id="activeTournamentSelect"
+          class="form-select arena-input"
+          [ngModel]="selectedTournamentId() ?? ''"
+          (ngModelChange)="selectTournament($event)"
+        >
+          @if (activeTournaments().length === 0) {
+            <option value="">No tournaments started yet</option>
+          } @else {
+            @for (t of activeTournaments(); track t.id) {
+              <option [value]="t.id">#{{ t.id }} — {{ t.name }} ({{ t.status }})</option>
+            }
+          }
+        </select>
+      </div>
+
+      <div class="col-md-6 d-flex flex-wrap align-items-center justify-content-md-end gap-2">
+        @if (selectedTournament(); as active) {
+          <span class="badge text-bg-info text-dark">Stage: {{ active.status }}</span>
+          <span class="badge text-bg-secondary">
+            Round {{ active.currentRound }} / {{ active.swissRoundsTotal || 'KO' }}
+          </span>
+          <span class="badge text-bg-secondary">{{ active.playerCount }} Players</span>
+          <a routerLink="/bracket" class="btn btn-outline-info btn-sm">
+            Open Bracket
+          </a>
+        } @else {
+          <span class="text-secondary small">Create a tournament below to activate it.</span>
+        }
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- Create New Tournament & Roster -->
+<div class="row g-4">
+  <div class="col-lg-5">
+    <section class="card bg-dark text-light border-secondary h-100">
+      <div class="card-header border-secondary fw-semibold">
+        Tournament Setup
+      </div>
+      <div class="card-body">
+        <div class="mb-3">
+          <label for="tournamentName" class="form-label">Tournament Name</label>
+          <input
+            id="tournamentName"
+            type="text"
+            class="form-control arena-input"
+            [ngModel]="tournamentName()"
+            (ngModelChange)="tournamentName.set($event)"
+            placeholder="Weekly Beyblade X"
+          />
+        </div>
+
+        <div class="row g-3 mb-3">
+          <div class="col-6">
+            <label for="swissRounds" class="form-label">Swiss Rounds</label>
+            <input
+              id="swissRounds"
+              type="number"
+              min="0"
+              class="form-control arena-input"
+              [ngModel]="swissRounds()"
+              (ngModelChange)="swissRounds.set(+$event)"
+            />
+          </div>
+
+          <div class="col-6">
+            <label for="topCutSize" class="form-label">Top Cut Size</label>
+            <input
+              id="topCutSize"
+              type="number"
+              min="0"
+              class="form-control arena-input"
+              [ngModel]="topCutSize()"
+              (ngModelChange)="topCutSize.set(+$event)"
+            />
+          </div>
+        </div>
+
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+          <div class="form-check">
+            <input
+              id="includeThirdPlace"
+              type="checkbox"
+              class="form-check-input arena-check"
+              [ngModel]="includeThirdPlaceMatch()"
+              (ngModelChange)="includeThirdPlaceMatch.set(!!$event)"
+            />
+            <label for="includeThirdPlace" class="form-check-label">
+              Include 3rd-place playoff
+            </label>
+          </div>
+
+          <button
+            type="button"
+            class="btn btn-outline-secondary btn-sm"
+            (click)="applyDirectEliminationDefaults()"
+          >
+            Direct KO Preset
+          </button>
+        </div>
+
+        <div class="p-2 rounded bg-black bg-opacity-25 border border-secondary mb-3 small">
+          <span class="text-secondary">Format:</span>
+          <span class="fw-semibold text-info ms-1">{{ formatSummary() }}</span>
+        </div>
+
+        <button
+          type="button"
+          class="btn btn-primary w-100 fw-semibold"
+          [disabled]="!canStart()"
+          (click)="startTournament()"
+        >
+          {{ isSubmitting() ? 'Starting Tournament...' : 'Start Tournament' }}
+        </button>
+      </div>
+    </section>
+  </div>
+
+  <div class="col-lg-7">
+    <section class="card bg-dark text-light border-secondary h-100">
+      <div class="card-header border-secondary d-flex align-items-center justify-content-between">
+        <span class="fw-semibold">Player Roster</span>
+        <span class="badge text-bg-secondary">{{ players().length }} Bladers</span>
+      </div>
+      <div class="card-body">
+        <div class="row g-2 mb-3">
+          <div class="col-sm-5">
+            <input
+              type="text"
+              class="form-control arena-input"
+              placeholder="Unique username (e.g. blader1)"
+              [ngModel]="newUsername()"
+              (ngModelChange)="newUsername.set($event)"
+              (keydown.enter)="addPlayer()"
+            />
+          </div>
+          <div class="col-sm-5">
+            <input
+              type="text"
+              class="form-control arena-input"
+              placeholder="Display name (optional)"
+              [ngModel]="newDisplayName()"
+              (ngModelChange)="newDisplayName.set($event)"
+              (keydown.enter)="addPlayer()"
+            />
+          </div>
+          <div class="col-sm-2 d-grid">
+            <button
+              type="button"
+              class="btn btn-outline-info"
+              (click)="addPlayer()"
+            >
+              Add
+            </button>
+          </div>
+        </div>
+
+        <div class="table-responsive">
+          <table class="table table-dark table-striped table-hover table-bordered align-middle mb-0">
+            <thead>
+              <tr>
+                <th scope="col" style="width: 4rem;">Seed</th>
+                <th scope="col">Display Name</th>
+                <th scope="col">Username</th>
+                <th scope="col" style="width: 6rem;" class="text-end">Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              @if (players().length === 0) {
+                <tr>
+                  <td colspan="4" class="text-center text-secondary py-4">
+                    Add at least 2 players to start a tournament.
+                  </td>
+                </tr>
+              } @else {
+                @for (player of players(); track player.username; let i = $index) {
+                  <tr>
+                    <td>{{ i + 1 }}</td>
+                    <td class="fw-medium">{{ player.displayName }}</td>
+                    <td class="text-secondary">{{ player.username }}</td>
+                    <td class="text-end">
+                      <button
+                        type="button"
+                        class="btn btn-outline-danger btn-sm"
+                        (click)="removePlayer(i)"
+                      >
+                        Remove
+                      </button>
+                    </td>
+                  </tr>
+                }
+              }
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </div>
+</div>

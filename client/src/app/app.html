@@ -6,18 +6,36 @@
         routerLink="/bracket"
       >
         <span class="arena-brand-badge">
-          BX
-          <link rel="icon" type="image/x-icon" href="lq_logo.ico" />
-        </span>
+        <img src="lq_logo.ico" alt="Beyblade Tournament Manager logo" class="arena-brand-icon" />
+      </span>
         <div>
           <div class="fw-bold fs-5 lh-1">{{ title }}</div>
           <small class="text-secondary">{{ subtitle }}</small>
         </div>
       </a>
 
-      <span class="badge rounded-pill text-bg-dark border border-info-subtle text-info px-3 py-2">
-        LIVE WS
-      </span>
+      @switch (wsStatus()) {
+        @case ('connected') {
+          <span class="badge rounded-pill text-bg-dark border border-info-subtle text-info px-3 py-2">
+            LIVE WS
+          </span>
+        }
+        @case ('connecting') {
+          <span class="badge rounded-pill text-bg-dark border border-warning-subtle text-warning px-3 py-2">
+            CONNECTING WS
+          </span>
+        }
+        @case ('error') {
+          <span class="badge rounded-pill text-bg-dark border border-danger-subtle text-danger px-3 py-2">
+            WS ERROR
+          </span>
+        }
+        @default {
+          <span class="badge rounded-pill text-bg-dark border border-secondary text-secondary px-3 py-2">
+            OFFLINE WS
+          </span>
+        }
+      }
     </div>
 
     <ul ngbNav class="nav nav-tabs arena-nav">

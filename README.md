@@ -10,6 +10,11 @@ Real-time Beyblade tournament runner built with an **ASP.NET Core (C#)** backend
 - Record match winners and scores, persist everything to MySQL, advance rounds, and push live updates over sockets.
 - View active tournament progress and browse past tournament data.
 
+## Shared Socket Contract & TypeScript Generation
+- **C# as Source of Truth:** WebSocket message envelopes, payloads, message names, and status/stage constants are defined in C# under `server/BeybladeTournamentServer/SocketMessage/` rather than duplicated by hand in Angular.
+- **Generated TypeScript Client Types:** Generate TypeScript interfaces and constants from the C# socket contract definitions into the Angular client so the frontend consumes generated types directly without redefining wire contracts.
+- **Consistent JSON Casing:** Ensure C# JSON serialization casing (such as camelCase) aligns with the generated TypeScript types and WebSocket message handlers so requests, responses, and broadcasts serialize and deserialize cleanly on both ends.
+
 ## Project Layout
 - `server/BeybladeTournamentServer/` — ASP.NET Core backend, socket/hub layer, MySQL data access, and static SPA hosting.
 - Angular client directory — Angular 21 UI, socket client service, tournament views, and bracket/history screens.

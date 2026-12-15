@@ -1,8 +1,13 @@
 using System.Data;
 using BeybladeTournamentServer.Models;
-using BeybladeTournamentServer.SocketMessage;
 using BeybladeTournamentServer.TournamentLogic;
 using Microsoft.Data.Sqlite;
+using SocketMatch = BeybladeTournamentServer.SocketMessage.TournamentMatch;
+using SocketPlayer = BeybladeTournamentServer.SocketMessage.TournamentPlayer;
+using SocketSnapshot = BeybladeTournamentServer.SocketMessage.TournamentSnapshot;
+using SocketStanding = BeybladeTournamentServer.SocketMessage.TournamentStanding;
+using SocketSummary = BeybladeTournamentServer.SocketMessage.TournamentSummary;
+using SocketStatusValues = BeybladeTournamentServer.SocketMessage.TournamentStatusValues;
 
 namespace BeybladeTournamentServer.Services;
 
@@ -64,7 +69,7 @@ public sealed class TournamentStoreService
             """;
 
         await using var cmd = new SqliteCommand(sql, connection);
-        cmd.Parameters.AddWithValue("@completedStatus", TournamentStatusValues.Completed);
+        cmd.Parameters.AddWithValue("@completedStatus", SocketStatusValues.Completed);
 
         var results = new List<ActiveTournamentListItem>();
         await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
@@ -84,6 +89,212 @@ public sealed class TournamentStoreService
         }
 
         return results;
+    }
+
+    public async Task<SocketSnapshot?> GetTournamentAsync(
+        long tournamentId,
+        CancellationToken cancellationToken = default)
+    {
+        await using var connection = new SqliteConnection(_connectionString);
+        await connection.OpenAsync(cancellationToken);
+
+        const string tournamentSql = """
+            SELECT
+                t.id,
+                t.name,
+                t.status,
+                t.swiss_rounds_total,
+                t.current_round,
+                t.top_cut_size,
+                COUNT(te.id) AS player_count
+            FROM tournaments t
+            LEFT JOIN tournament_entries te ON te.tournament_id = t.id
+            WHERE t.id = @tournamentId
+            GROUP BY t.id;
+            """;
+
+        SocketSummary? summary = null;
+        await using (var cmd = new SqliteCommand(tournamentSql, connection))
+        {
+            cmd.Parameters.AddWithValue("@tournamentId", tournamentId);
+            await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
+            if (await reader.ReadAsync(cancellationToken))
+            {
+                summary = new SocketSummary(
+                    Id: reader.GetInt64(0),
+                    Name: reader.GetString(1),
+                    Status: reader.GetString(2),
+                    SwissRoundsTotal: reader.GetInt32(3),
+                    CurrentRound: reader.GetInt32(4),
+                    TopCutSize: reader.GetInt32(5),
+                    PlayerCount: reader.GetInt32(6),
+                    CreatedAt: DateTimeOffset.UtcNow,
+                    CompletedAt: null
+                );
+            }
+        }
+
+        if (summary is null)
+        {
+            throw new KeyNotFoundException($"Tournament with ID {tournamentId} not found.");
+        }
+
+        const string entriesSql = """
+            SELECT
+                te.id,
+                te.player_id,
+                p.username,
+                p.display_name,
+                te.seed,
+                te.is_eliminated,
+                te.wins,
+                te.losses,
+                te.byes,
+                te.points_given,
+                te.points_received
+            FROM tournament_entries te
+            JOIN players p ON te.player_id = p.id
+            WHERE te.tournament_id = @tournamentId
+            ORDER BY
+                CASE WHEN te.is_eliminated = 0 THEN 0 ELSE 1 END,
+                te.wins DESC,
+                (te.points_given - te.points_received) DESC,
+                te.points_given DESC,
+                te.seed ASC;
+            """;
+
+        var players = new List<SocketPlayer>();
+        var standings = new List<SocketStanding>();
+        var playersByEntryId = new Dictionary<long, SocketPlayer>();
+
+        await using (var entriesCmd = new SqliteCommand(entriesSql, connection))
+        {
+            entriesCmd.Parameters.AddWithValue("@tournamentId", tournamentId);
+            await using var reader2 = await entriesCmd.ExecuteReaderAsync(cancellationToken);
+
+            var rank = 0;
+            while (await reader2.ReadAsync(cancellationToken))
+            {
+                rank++;
+                var entryId = reader2.GetInt64(0);
+                var playerId = reader2.GetInt64(1);
+                var username = reader2.GetString(2);
+                var displayName = reader2.GetString(3);
+                var seed = reader2.GetInt32(4);
+                var isEliminated = reader2.GetInt32(5) != 0;
+                var wins = reader2.GetInt32(6);
+                var losses = reader2.GetInt32(7);
+                var byes = reader2.GetInt32(8);
+                var pointsGiven = reader2.GetInt32(9);
+                var pointsReceived = reader2.GetInt32(10);
+
+                var player = new SocketPlayer(
+                    EntryId: entryId,
+                    PlayerId: playerId,
+                    Username: username,
+                    DisplayName: displayName,
+                    ProfilePictureUrl: null,
+                    Seed: seed,
+                    IsEliminated: isEliminated
+                );
+
+                players.Add(player);
+                playersByEntryId[entryId] = player;
+
+                standings.Add(new SocketStanding(
+                    Rank: rank,
+                    Player: player,
+                    Wins: wins,
+                    Losses: losses,
+                    Byes: byes,
+                    PointsGiven: pointsGiven,
+                    PointsReceived: pointsReceived,
+                    PointDifferential: pointsGiven - pointsReceived
+                ));
+            }
+        }
+
+        const string matchesSql = """
+            SELECT
+                m.id,
+                m.tournament_id,
+                m.stage,
+                m.round_number,
+                m.bracket_slot,
+                m.player1_entry_id,
+                m.player2_entry_id,
+                m.winner_entry_id,
+                m.player1_points,
+                m.player2_points,
+                m.is_completed,
+                m.completed_at
+            FROM matches m
+            WHERE m.tournament_id = @tournamentId
+            ORDER BY m.round_number, m.bracket_slot, m.id;
+            """;
+
+        var matches = new List<SocketMatch>();
+        await using (var matchesCmd = new SqliteCommand(matchesSql, connection))
+        {
+            matchesCmd.Parameters.AddWithValue("@tournamentId", tournamentId);
+            await using var matchReader = await matchesCmd.ExecuteReaderAsync(cancellationToken);
+
+            while (await matchReader.ReadAsync(cancellationToken))
+            {
+                var id = matchReader.GetInt64(0);
+                var tournamentIdVal = matchReader.GetInt64(1);
+                var stage = matchReader.GetString(2);
+                var roundNumber = matchReader.GetInt32(3);
+                var bracketSlot = matchReader.GetInt32(4);
+                var player1EntryId = matchReader.GetInt64(5);
+                var player2EntryId = matchReader.IsDBNull(6) ? (long?)null : matchReader.GetInt64(6);
+                var winnerEntryId = matchReader.IsDBNull(7) ? (long?)null : matchReader.GetInt64(7);
+                var player1Points = matchReader.IsDBNull(8) ? (int?)null : matchReader.GetInt32(8);
+                var player2Points = matchReader.IsDBNull(9) ? (int?)null : matchReader.GetInt32(9);
+                var isCompleted = matchReader.GetInt32(10) != 0;
+                DateTimeOffset? completedAt = null;
+                if (!matchReader.IsDBNull(11) && DateTimeOffset.TryParse(matchReader.GetString(11), out var parsedCompleted))
+                {
+                    completedAt = parsedCompleted;
+                }
+
+                if (!playersByEntryId.TryGetValue(player1EntryId, out var p1))
+                {
+                    continue;
+                }
+
+                SocketPlayer? p2 = null;
+                if (player2EntryId.HasValue && playersByEntryId.TryGetValue(player2EntryId.Value, out var foundP2))
+                {
+                    p2 = foundP2;
+                }
+
+                var isBye = p2 is null;
+
+                matches.Add(new SocketMatch(
+                    Id: id,
+                    TournamentId: tournamentIdVal,
+                    Stage: stage,
+                    RoundNumber: roundNumber,
+                    BracketSlot: bracketSlot,
+                    Player1: p1,
+                    Player2: p2,
+                    WinnerEntryId: winnerEntryId,
+                    Player1Points: player1Points,
+                    Player2Points: player2Points,
+                    IsBye: isBye,
+                    IsCompleted: isCompleted,
+                    CompletedAt: completedAt
+                ));
+            }
+        }
+
+        return new SocketSnapshot(
+            Tournament: summary,
+            Players: players,
+            Standings: standings,
+            Matches: matches
+        );
     }
 
     public async Task<CreatedTournamentResult> CreateTournamentAsync(
@@ -188,8 +399,8 @@ public sealed class TournamentStoreService
             }
 
             var initialStatus = format.StartMode == TournamentStartMode.SingleElimination
-                ? TournamentStatusValues.TopCut
-                : TournamentStatusValues.Swiss;
+                ? SocketStatusValues.TopCut
+                : SocketStatusValues.Swiss;
 
             long tournamentId;
             await using (var insertTournamentCmd = new SqliteCommand(

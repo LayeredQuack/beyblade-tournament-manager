@@ -3,11 +3,15 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import { NgbAlertModule } from '@ng-bootstrap/ng-bootstrap';
 import { TournamentService } from '../../../services/tournament-service';
-import { ActiveTournamentSelectorComponent } from '../../shared/active-tournament-selector.component';
 import { SwissDisplayComponent } from './swiss/swiss-display.component/swiss-display.component';
-import { TopCutComponent } from './top-cut.component/top-cut.component';
-import { TournamentStandingEntry } from '../../../model/tournament-detail.model';
+import { TopCutComponent, TopCutMatchResult } from './top-cut.component/top-cut.component';
+import { BracketPlayer } from './top-cut.component/bracket.util';
+import {
+  TournamentMatchItem,
+  TournamentStandingEntry,
+} from '../../../model/tournament-detail.model';
 import { SwissMatchSaveEvent } from './swiss/swiss-row.component/swiss-row.component';
+import { ActiveTournamentSelectorComponent } from '../../shared/active-tournament-selector.component';
 
 @Component({
   selector: 'app-bracket',
@@ -17,10 +21,10 @@ import { SwissMatchSaveEvent } from './swiss/swiss-row.component/swiss-row.compo
     NgbAlertModule,
     ActiveTournamentSelectorComponent,
     SwissDisplayComponent,
-    TopCutComponent
+    TopCutComponent,
   ],
   templateUrl: './bracket.component.html',
-  styleUrl: './bracket.component.less'
+  styleUrl: './bracket.component.less',
 })
 export class BracketComponent implements OnInit {
   private readonly tournamentService = inject(TournamentService);
@@ -37,10 +41,15 @@ export class BracketComponent implements OnInit {
     if (!detail) {
       return false;
     }
-    if (detail.status === 'TopCut' || detail.swissRoundsTotal === 0) {
+    if (detail.status === 'TopCut' || detail.status === 'Completed') {
       return true;
     }
-    return detail.matches.some((m: any) => m.stage.toLowerCase() !== 'swiss');
+    if (detail.swissRoundsTotal === 0) {
+      return true;
+    }
+    return detail.matches.some(
+      (m: TournamentMatchItem) => m.stage.toLowerCase() !== 'swiss'
+    );
   });
 
   protected readonly rankedStandings = computed<TournamentStandingEntry[]>(() => {
@@ -99,11 +108,24 @@ export class BracketComponent implements OnInit {
       matchId: event.matchId,
       player1Points: event.player1Points,
       player2Points: event.player2Points,
-      winnerEntryId: event.winnerEntryId
+      winnerEntryId: event.winnerEntryId,
     });
   }
 
   protected onCancelSwissMatchEdit(matchId: number): void {
     this.statusMessage.set(`Cancelled changes for match #${matchId}.`);
+  }
+
+  protected onTopCutMatchResult(event: TopCutMatchResult): void {
+    this.errorMessage.set(null);
+    this.statusMessage.set(
+      `Recorded top-cut result (${event.player1Points} - ${event.player2Points}).`
+    );
+  }
+
+  protected onChampionChange(champion: BracketPlayer | null): void {
+    if (champion) {
+      this.statusMessage.set(`Tournament Champion: ${champion.displayName}!`);
+    }
   }
 }

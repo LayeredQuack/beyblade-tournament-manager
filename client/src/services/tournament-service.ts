@@ -227,19 +227,19 @@ export class TournamentService {
       ),
       swissRoundsTotal: Number(
         item['swissRoundsTotal'] ??
-          item['SwissRoundsTotal'] ??
-          item['swissRounds'] ??
-          item['swiss_rounds_total'] ??
-          0
+        item['SwissRoundsTotal'] ??
+        item['swissRounds'] ??
+        item['swiss_rounds_total'] ??
+        0
       ),
       topCutSize: Number(
         item['topCutSize'] ?? item['TopCutSize'] ?? item['top_cut_size'] ?? 0
       ),
       includeThirdPlaceMatch: Boolean(
         item['includeThirdPlaceMatch'] ??
-          item['IncludeThirdPlaceMatch'] ??
-          item['include_third_place_match'] ??
-          false
+        item['IncludeThirdPlaceMatch'] ??
+        item['include_third_place_match'] ??
+        false
       ),
       playerCount: Number(
         item['playerCount'] ?? item['PlayerCount'] ?? item['player_count'] ?? 0
@@ -248,35 +248,59 @@ export class TournamentService {
   }
 
   private mapTournamentDetail(raw: Record<string, unknown>): TournamentDetail | null {
-    const id = Number(raw['id'] ?? raw['Id'] ?? raw['tournamentId'] ?? raw['TournamentId'] ?? 0);
+    // Unwrap nested `tournament` summary object if raw is a TournamentSnapshot
+    const summaryObj =
+      raw['tournament'] && typeof raw['tournament'] === 'object'
+        ? (raw['tournament'] as Record<string, unknown>)
+        : raw;
+
+    const id = Number(
+      summaryObj['id'] ?? summaryObj['Id'] ?? summaryObj['tournamentId'] ?? 0
+    );
     if (!Number.isFinite(id) || id <= 0) {
       return null;
     }
 
-    const rawStatus = String(raw['status'] ?? raw['Status'] ?? 'Swiss');
+    const rawStatus = String(summaryObj['status'] ?? summaryObj['Status'] ?? 'Swiss');
     const status: TournamentStatus =
       rawStatus === 'TopCut' || rawStatus === 'Completed' ? rawStatus : 'Swiss';
 
     const rawStandings = Array.isArray(raw['standings'])
       ? (raw['standings'] as Record<string, unknown>[])
       : [];
-    const standings: TournamentStandingEntry[] = rawStandings.map((s, idx) => ({
-      entryId: Number(s['entryId'] ?? s['EntryId'] ?? s['id'] ?? idx + 1),
-      playerId: Number(s['playerId'] ?? s['PlayerId'] ?? 0),
-      username: String(s['username'] ?? s['Username'] ?? ''),
-      displayName: String(
-        s['displayName'] ?? s['DisplayName'] ?? s['username'] ?? `Blader ${idx + 1}`
-      ),
-      seed: Number(s['seed'] ?? s['Seed'] ?? idx + 1),
-      wins: Number(s['wins'] ?? s['Wins'] ?? 0),
-      losses: Number(s['losses'] ?? s['Losses'] ?? 0),
-      byes: Number(s['byes'] ?? s['Byes'] ?? 0),
-      pointsGiven: Number(s['pointsGiven'] ?? s['PointsGiven'] ?? s['points_given'] ?? 0),
-      pointsReceived: Number(
-        s['pointsReceived'] ?? s['PointsReceived'] ?? s['points_received'] ?? 0
-      ),
-      isEliminated: Boolean(s['isEliminated'] ?? s['IsEliminated'] ?? s['is_eliminated'] ?? false)
-    }));
+
+    const standings: TournamentStandingEntry[] = rawStandings.map((s, idx) => {
+      const playerObj =
+        s['player'] && typeof s['player'] === 'object'
+          ? (s['player'] as Record<string, unknown>)
+          : s;
+
+      return {
+        entryId: Number(playerObj['entryId'] ?? playerObj['EntryId'] ?? s['id'] ?? idx + 1),
+        playerId: Number(playerObj['playerId'] ?? playerObj['PlayerId'] ?? 0),
+        username: String(playerObj['username'] ?? playerObj['Username'] ?? ''),
+        displayName: String(
+          playerObj['displayName'] ??
+          playerObj['DisplayName'] ??
+          playerObj['username'] ??
+          `Blader ${idx + 1}`
+        ),
+        seed: Number(playerObj['seed'] ?? playerObj['Seed'] ?? idx + 1),
+        wins: Number(s['wins'] ?? s['Wins'] ?? 0),
+        losses: Number(s['losses'] ?? s['Losses'] ?? 0),
+        byes: Number(s['byes'] ?? s['Byes'] ?? 0),
+        pointsGiven: Number(s['pointsGiven'] ?? s['PointsGiven'] ?? s['points_given'] ?? 0),
+        pointsReceived: Number(
+          s['pointsReceived'] ?? s['PointsReceived'] ?? s['points_received'] ?? 0
+        ),
+        isEliminated: Boolean(
+          playerObj['isEliminated'] ??
+          playerObj['IsEliminated'] ??
+          s['isEliminated'] ??
+          false
+        ),
+      };
+    });
 
     const nameByEntryId = new Map<number, string>();
     for (const entry of standings) {
@@ -286,11 +310,25 @@ export class TournamentService {
     const rawMatches = Array.isArray(raw['matches'])
       ? (raw['matches'] as Record<string, unknown>[])
       : [];
+
     const matches: TournamentMatchItem[] = rawMatches.map((m, idx) => {
-      const p1EntryId = Number(m['player1EntryId'] ?? m['Player1EntryId'] ?? 0);
-      const rawP2 = m['player2EntryId'] ?? m['Player2EntryId'];
+      const p1Obj =
+        m['player1'] && typeof m['player1'] === 'object'
+          ? (m['player1'] as Record<string, unknown>)
+          : null;
+      const p2Obj =
+        m['player2'] && typeof m['player2'] === 'object'
+          ? (m['player2'] as Record<string, unknown>)
+          : null;
+
+      const p1EntryId = Number(
+        p1Obj?.['entryId'] ?? m['player1EntryId'] ?? m['Player1EntryId'] ?? 0
+      );
+      const rawP2 =
+        p2Obj?.['entryId'] ?? m['player2EntryId'] ?? m['Player2EntryId'];
       const p2EntryId =
         rawP2 === null || rawP2 === undefined || rawP2 === '' ? null : Number(rawP2);
+
       const rawWinner = m['winnerEntryId'] ?? m['WinnerEntryId'];
       const winnerEntryId =
         rawWinner === null || rawWinner === undefined || rawWinner === ''
@@ -305,39 +343,46 @@ export class TournamentService {
         bracketSlot: Number(m['bracketSlot'] ?? m['BracketSlot'] ?? idx + 1),
         player1EntryId: p1EntryId,
         player1Name: String(
-          m['player1Name'] ?? m['Player1Name'] ?? nameByEntryId.get(p1EntryId) ?? `Entry #${p1EntryId}`
+          p1Obj?.['displayName'] ??
+          p1Obj?.['username'] ??
+          m['player1Name'] ??
+          nameByEntryId.get(p1EntryId) ??
+          `Entry #${p1EntryId}`
         ),
         player2EntryId: p2EntryId,
         player2Name:
           p2EntryId === null
             ? 'BYE'
             : String(
-                m['player2Name'] ??
-                  m['Player2Name'] ??
-                  nameByEntryId.get(p2EntryId) ??
-                  `Entry #${p2EntryId}`
-              ),
+              p2Obj?.['displayName'] ??
+              p2Obj?.['username'] ??
+              m['player2Name'] ??
+              nameByEntryId.get(p2EntryId) ??
+              `Entry #${p2EntryId}`
+            ),
         winnerEntryId,
         player1Points: Number(m['player1Points'] ?? m['Player1Points'] ?? 0),
         player2Points: Number(m['player2Points'] ?? m['Player2Points'] ?? 0),
-        isCompleted: Boolean(m['isCompleted'] ?? m['IsCompleted'] ?? false)
+        isCompleted: Boolean(m['isCompleted'] ?? m['IsCompleted'] ?? false),
       };
     });
 
     return {
       id,
-      name: String(raw['name'] ?? raw['Name'] ?? 'Untitled Tournament'),
+      name: String(summaryObj['name'] ?? summaryObj['Name'] ?? 'Untitled Tournament'),
       status,
-      currentRound: Number(raw['currentRound'] ?? raw['CurrentRound'] ?? 1),
+      currentRound: Number(summaryObj['currentRound'] ?? summaryObj['CurrentRound'] ?? 1),
       swissRoundsTotal: Number(
-        raw['swissRoundsTotal'] ?? raw['SwissRoundsTotal'] ?? 0
+        summaryObj['swissRoundsTotal'] ?? summaryObj['SwissRoundsTotal'] ?? 0
       ),
-      topCutSize: Number(raw['topCutSize'] ?? raw['TopCutSize'] ?? 0),
+      topCutSize: Number(summaryObj['topCutSize'] ?? summaryObj['TopCutSize'] ?? 0),
       includeThirdPlaceMatch: Boolean(
-        raw['includeThirdPlaceMatch'] ?? raw['IncludeThirdPlaceMatch'] ?? false
+        summaryObj['includeThirdPlaceMatch'] ??
+        summaryObj['IncludeThirdPlaceMatch'] ??
+        false
       ),
       standings,
-      matches
+      matches,
     };
   }
 }

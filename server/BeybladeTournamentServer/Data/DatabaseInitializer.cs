@@ -33,6 +33,7 @@ public class DatabaseInitializer
                 swiss_rounds_total INTEGER NOT NULL DEFAULT 4,
                 current_round INTEGER NOT NULL DEFAULT 1,
                 top_cut_size INTEGER NOT NULL DEFAULT 8,
+                include_third_place_match INTEGER NOT NULL DEFAULT 0,
                 created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
                 completed_at TEXT NULL
             );
@@ -76,9 +77,40 @@ public class DatabaseInitializer
         await using var connection = new SqliteConnection(_connectionString);
         await connection.OpenAsync(cancellationToken);
 
-        await using var command = new SqliteCommand(schemaSql, connection);
-        await command.ExecuteNonQueryAsync(cancellationToken);
+        await using (var command = new SqliteCommand(schemaSql, connection))
+        {
+            await command.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await EnsureIncludeThirdPlaceMatchColumnAsync(connection, cancellationToken);
 
         _logger.LogInformation("SQLite tournament database initialized successfully.");
+    }
+
+    private static async Task EnsureIncludeThirdPlaceMatchColumnAsync(
+        SqliteConnection connection,
+        CancellationToken cancellationToken)
+    {
+        await using var infoCmd = new SqliteCommand("PRAGMA table_info(tournaments);", connection);
+        await using var reader = await infoCmd.ExecuteReaderAsync(cancellationToken);
+
+        var hasColumn = false;
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            var colName = reader.GetString(reader.GetOrdinal("name"));
+            if (string.Equals(colName, "include_third_place_match", StringComparison.OrdinalIgnoreCase))
+            {
+                hasColumn = true;
+                break;
+            }
+        }
+
+        if (!hasColumn)
+        {
+            await using var alterCmd = new SqliteCommand(
+                "ALTER TABLE tournaments ADD COLUMN include_third_place_match INTEGER NOT NULL DEFAULT 0;",
+                connection);
+            await alterCmd.ExecuteNonQueryAsync(cancellationToken);
+        }
     }
 }

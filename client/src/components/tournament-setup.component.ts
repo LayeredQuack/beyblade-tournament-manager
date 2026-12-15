@@ -1,19 +1,8 @@
 import { Component, computed, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-
-export interface TournamentPlayerDraft {
-  username: string;
-  displayName: string;
-}
-
-export interface StartTournamentPayload {
-  type: 'start-tournament';
-  tournamentName: string;
-  swissRounds: number;
-  topCutSize: number;
-  players: TournamentPlayerDraft[];
-}
+import { StartTournamentPayload } from '../model/start-tournament-payload.model';
+import { TournamentPlayerDraft } from '../model/tournament-player-draft.model';
 
 @Component({
   selector: 'app-tournament-setup',
@@ -110,7 +99,9 @@ export class TournamentSetupComponent {
       tournamentName: this.tournamentName().trim(),
       swissRounds: Number(this.swissRounds()),
       topCutSize: Number(this.topCutSize()),
-      players: this.players()
+      players: this.players(),
+      // TODO: Should this not always be false?
+      includeThirdPlaceMatch: false
     };
 
     this.socket.send(JSON.stringify(payload));

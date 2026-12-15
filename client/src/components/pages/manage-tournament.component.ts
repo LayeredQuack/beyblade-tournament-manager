@@ -4,31 +4,8 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { NgbAlertModule } from '@ng-bootstrap/ng-bootstrap';
-import { WebSocketService } from '../../services/web-socket.service';
-
-export interface PlayerDraft {
-  username: string;
-  displayName: string;
-}
-
-export interface StartTournamentPayload {
-  type: 'start-tournament';
-  tournamentName: string;
-  swissRounds: number;
-  topCutSize: number;
-  includeThirdPlaceMatch: boolean;
-  players: PlayerDraft[];
-}
-
-export interface ActiveTournamentSummary {
-  id: number;
-  name: string;
-  status: 'Swiss' | 'TopCut' | 'Completed';
-  currentRound: number;
-  swissRoundsTotal: number;
-  topCutSize: number;
-  playerCount: number;
-}
+import { TournamentService } from '../../services/tournament-service';
+import { PlayerDraft } from '../../model/player-draft.model';
 
 @Component({
   selector: 'app-manage-tournament',
@@ -38,7 +15,7 @@ export interface ActiveTournamentSummary {
   styleUrl: './manage-tournament.component.less'
 })
 export class ManageTournamentComponent implements OnInit {
-  private readonly ws = inject(WebSocketService);
+  private readonly tournamentService = inject(TournamentService);
 
   protected readonly tournamentName = signal('Local Beyblade Tournament');
   protected readonly swissRounds = signal(4);
@@ -49,10 +26,12 @@ export class ManageTournamentComponent implements OnInit {
   protected readonly newDisplayName = signal('');
   protected readonly players = signal<PlayerDraft[]>([]);
 
-  protected readonly activeTournaments = signal<ActiveTournamentSummary[]>([]);
-  protected readonly selectedTournamentId = signal<number | null>(null);
+  protected readonly activeTournaments = this.tournamentService.activeTournaments;
+  protected readonly selectedTournamentId = this.tournamentService.selectedTournamentId;
 
-  protected readonly isConnected = signal(false);
+  protected readonly isConnected = computed(
+    () => this.tournamentService.connectionStatus() === 'connected'
+  );
   protected readonly isSubmitting = signal(false);
   protected readonly errorMessage = signal<string | null>(null);
   protected readonly statusMessage = signal<string | null>(null);
@@ -96,34 +75,49 @@ export class ManageTournamentComponent implements OnInit {
   });
 
   constructor() {
-    this.ws.status$
+    this.tournamentService.tournamentCreated$
       .pipe(takeUntilDestroyed())
-      .subscribe((status) => {
-        const connected = status === 'connected';
-        this.isConnected.set(connected);
-
-        if (connected) {
-          this.errorMessage.set(null);
-        } else if (status === 'error') {
-          this.isSubmitting.set(false);
-          this.errorMessage.set('Unable to reach WebSocket endpoint at /ws.');
-        } else if (status === 'disconnected') {
-          this.isSubmitting.set(false);
-        }
+      .subscribe(({ tournament }) => {
+        this.isSubmitting.set(false);
+        this.statusMessage.set(
+          `Started "${tournament.name}" (#${tournament.id}) with ${tournament.playerCount} players.`
+        );
       });
 
-    this.ws.messages$
+    this.tournamentService.errors$
       .pipe(takeUntilDestroyed())
-      .subscribe((raw) => this.handleSocketMessage(raw));
+      .subscribe((message) => {
+        this.isSubmitting.set(false);
+        this.errorMessage.set(message);
+      });
   }
 
   ngOnInit(): void {
-    this.ws.connect();
+    this.tournamentService.connect();
+    if (this.isConnected()) {
+      this.tournamentService.requestActiveTournaments();
+    }
   }
 
   protected selectTournament(idValue: string | number): void {
     const parsed = Number(idValue);
-    this.selectedTournamentId.set(Number.isNaN(parsed) ? null : parsed);
+    this.tournamentService.selectTournament(Number.isNaN(parsed) ? null : parsed);
+  }
+
+  protected onTopCutChange(value: number): void {
+    const nextTopCut = Math.max(0, Number(value));
+    const playerCount = this.players().length;
+
+    if (playerCount >= 2 && nextTopCut > playerCount) {
+      this.swissRounds.set(0);
+      this.topCutSize.set(playerCount);
+      this.statusMessage.set(
+        `Switched to Direct Single Elimination (${playerCount} slots) since Top Cut exceeded ${playerCount} players.`
+      );
+      return;
+    }
+
+    this.topCutSize.set(nextTopCut);
   }
 
   protected applyDirectEliminationDefaults(): void {
@@ -175,59 +169,19 @@ export class ManageTournamentComponent implements OnInit {
       return;
     }
 
-    const payload: StartTournamentPayload = {
-      type: 'start-tournament',
-      tournamentName: this.tournamentName().trim(),
-      swissRounds: Number(this.swissRounds()),
-      topCutSize: Number(this.topCutSize()),
-      includeThirdPlaceMatch: this.includeThirdPlaceMatch(),
-      players: this.players()
-    };
-
     this.isSubmitting.set(true);
     this.errorMessage.set(null);
     this.statusMessage.set(null);
-    this.ws.sendJson(payload);
-  }
 
-  private handleSocketMessage(raw: string): void {
-    try {
-      const data = JSON.parse(raw) as Record<string, unknown>;
-      const type = String(data['type'] ?? '');
+    const sent = this.tournamentService.startTournament({
+      tournamentName: this.tournamentName(),
+      swissRounds: this.swissRounds(),
+      topCutSize: this.topCutSize(),
+      includeThirdPlaceMatch: this.includeThirdPlaceMatch(),
+      players: this.players()
+    });
 
-      if (type === 'tournament-created') {
-        this.isSubmitting.set(false);
-        const id = Number(data['tournamentId'] ?? Date.now());
-        const name = String(data['tournamentName'] ?? this.tournamentName().trim());
-        const swiss = Number(data['swissRounds'] ?? this.swissRounds());
-        const topCut = Number(data['topCutSize'] ?? this.topCutSize());
-        const count = Number(data['playerCount'] ?? this.players().length);
-
-        const created: ActiveTournamentSummary = {
-          id,
-          name,
-          status: swiss > 0 ? 'Swiss' : 'TopCut',
-          currentRound: 1,
-          swissRoundsTotal: swiss,
-          topCutSize: topCut,
-          playerCount: count
-        };
-
-        this.activeTournaments.update((list) => [
-          created,
-          ...list.filter((item) => item.id !== id)
-        ]);
-        this.selectedTournamentId.set(id);
-        this.statusMessage.set(`Started "${name}" (#${id}) with ${count} players.`);
-        return;
-      }
-
-      if (type === 'error') {
-        this.isSubmitting.set(false);
-        this.errorMessage.set(String(data['message'] ?? 'Server reported a tournament error.'));
-      }
-    } catch {
-      // Non-JSON echo/status text from server is ignored here
-    }
+    this.swissRounds.set(sent.swissRounds);
+    this.topCutSize.set(sent.topCutSize);
   }
 }

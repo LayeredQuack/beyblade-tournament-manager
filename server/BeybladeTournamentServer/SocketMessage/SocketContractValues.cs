@@ -21,6 +21,7 @@ public static class MatchStageValues
     public const string Semifinal = "Semifinal";
     public const string Final = "Final";
     public const string ThirdPlace = "ThirdPlace";
+    public const string TopCut = "TopCut";
 }
 
 /// <summary>

@@ -4,12 +4,17 @@ using System.Text.Json;
 using BeybladeTournamentServer.Data;
 using BeybladeTournamentServer.Models;
 using BeybladeTournamentServer.Services;
+using BeybladeTournamentServer.SocketMessage;
+using BeybladeTournamentServer.TournamentLogic;
 using Microsoft.Extensions.FileProviders;
 
 var builder = WebApplication.CreateBuilder(args);
 
 // ========== Services ==========
 builder.Services.AddSingleton<DatabaseInitializer>();
+builder.Services.AddSingleton<TournamentFormatPlanner>();
+builder.Services.AddSingleton<SwissPairingEngine>();
+builder.Services.AddSingleton<SingleEliminationBracketEngine>();
 builder.Services.AddSingleton<TournamentStoreService>();
 
 // CORS (needed while developing or if you ever host Angular separately)
@@ -140,14 +145,24 @@ static async Task<string> HandleTextMessageAsync(
     {
         var envelope = JsonSerializer.Deserialize<SocketEnvelope>(message);
 
-        if (string.Equals(envelope?.Type, "start-tournament", StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(envelope?.Type, SocketMessageTypes.GetActiveTournaments, StringComparison.OrdinalIgnoreCase))
+        {
+            var tournaments = await storeService.GetActiveTournamentsAsync(cancellationToken);
+            return JsonSerializer.Serialize(new
+            {
+                type = SocketMessageTypes.ActiveTournamentsLoaded,
+                tournaments
+            });
+        }
+
+        if (string.Equals(envelope?.Type, SocketMessageTypes.StartTournament, StringComparison.OrdinalIgnoreCase))
         {
             var startRequest = JsonSerializer.Deserialize<StartTournamentMessage>(message);
             if (startRequest is null)
             {
                 return JsonSerializer.Serialize(new
                 {
-                    type = "error",
+                    type = SocketMessageTypes.Error,
                     message = "Invalid start-tournament payload."
                 });
             }
@@ -156,7 +171,7 @@ static async Task<string> HandleTextMessageAsync(
 
             return JsonSerializer.Serialize(new
             {
-                type = "tournament-created",
+                type = SocketMessageTypes.TournamentCreated,
                 tournamentId = created.TournamentId,
                 tournamentName = created.TournamentName,
                 swissRounds = created.SwissRounds,
@@ -170,7 +185,7 @@ static async Task<string> HandleTextMessageAsync(
         logger.LogWarning(ex, "Validation error handling WebSocket message");
         return JsonSerializer.Serialize(new
         {
-            type = "error",
+            type = SocketMessageTypes.Error,
             message = ex.Message
         });
     }
@@ -184,7 +199,7 @@ static async Task<string> HandleTextMessageAsync(
         logger.LogError(ex, "Error handling WebSocket message");
         return JsonSerializer.Serialize(new
         {
-            type = "error",
+            type = SocketMessageTypes.Error,
             message = "Failed to process tournament request."
         });
     }

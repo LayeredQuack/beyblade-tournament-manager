@@ -2,15 +2,15 @@ import { Routes } from '@angular/router';
 
 export const routes: Routes = [
   { path: '', redirectTo: 'bracket', pathMatch: 'full' },
-  // {
-  //   path: 'bracket',
-  //   loadComponent: () =>
-  //     import('./pages/bracket-page.component').then((m) => m.BracketPageComponent)
-  // },
+  {
+    path: 'bracket',
+    loadComponent: () =>
+      import('../components/pages/bracket/bracket.component').then((m) => m.BracketComponent)
+  },
   {
     path: 'manage-tournament',
     loadComponent: () =>
-      import('../components/pages/manage-tournament.component').then((m) => m.ManageTournamentComponent)
+      import('../components/pages/manage-tournament/manage-tournament.component').then((m) => m.ManageTournamentComponent)
   },
   // {
   //   path: 'manage-players',

@@ -19,47 +19,13 @@
   </ngb-alert>
 }
 
-<!-- Active Tournament Selector -->
-<section class="card bg-dark text-light border-secondary mb-4">
-  <div class="card-body">
-    <div class="row g-3 align-items-end">
-      <div class="col-md-6">
-        <label for="activeTournamentSelect" class="form-label fw-semibold">
-          Active Tournament
-        </label>
-        <select
-          id="activeTournamentSelect"
-          class="form-select arena-input"
-          [ngModel]="selectedTournamentId() ?? ''"
-          (ngModelChange)="selectTournament($event)"
-        >
-          @if (activeTournaments().length === 0) {
-            <option value="">No tournaments started yet</option>
-          } @else {
-            @for (t of activeTournaments(); track t.id) {
-              <option [value]="t.id">#{{ t.id }} — {{ t.name }} ({{ t.status }})</option>
-            }
-          }
-        </select>
-      </div>
-
-      <div class="col-md-6 d-flex flex-wrap align-items-center justify-content-md-end gap-2">
-        @if (selectedTournament(); as active) {
-          <span class="badge text-bg-info text-dark">Stage: {{ active.status }}</span>
-          <span class="badge text-bg-secondary">
-            Round {{ active.currentRound }} / {{ active.swissRoundsTotal || 'KO' }}
-          </span>
-          <span class="badge text-bg-secondary">{{ active.playerCount }} Players</span>
-          <a routerLink="/bracket" class="btn btn-outline-info btn-sm">
-            Open Bracket
-          </a>
-        } @else {
-          <span class="text-secondary small">Create a tournament below to activate it.</span>
-        }
-      </div>
-    </div>
-  </div>
-</section>
+<app-active-tournament-selector
+  [tournaments]="activeTournaments()"
+  [selectedTournamentId]="selectedTournamentId()"
+  [showOpenBracket]="true"
+  emptyHint="Create a tournament below to activate it."
+  (tournamentSelected)="selectTournament($event)"
+/>
 
 <!-- Create New Tournament & Roster -->
 <div class="row g-4">

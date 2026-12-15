@@ -3,10 +3,19 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Subject } from 'rxjs';
 import { ConnectionStatus, WebSocketService } from './web-socket.service';
 import { ActiveTournamentSummary, TournamentStatus } from '../model/active-tournament-summary.model';
+import { TournamentDetail, TournamentMatchItem, TournamentStandingEntry } from '../model/tournament-detail.model';
 import { StartTournamentPayload } from '../model/start-tournament-payload.model';
 
 export interface TournamentCreatedEvent {
   tournament: ActiveTournamentSummary;
+}
+
+export interface SaveMatchResultInput {
+  tournamentId: number;
+  matchId: number;
+  player1Points: number;
+  player2Points: number;
+  winnerEntryId: number | null;
 }
 
 @Injectable({
@@ -21,7 +30,9 @@ export class TournamentService {
 
   readonly activeTournaments = signal<ActiveTournamentSummary[]>([]);
   readonly selectedTournamentId = signal<number | null>(null);
+  readonly currentTournament = signal<TournamentDetail | null>(null);
   readonly connectionStatus = signal<ConnectionStatus>('disconnected');
+
   readonly tournamentCreated$ = this.createdSubject.asObservable();
   readonly errors$ = this.errorSubject.asObservable();
 
@@ -32,6 +43,10 @@ export class TournamentService {
         this.connectionStatus.set(status);
         if (status === 'connected') {
           this.requestActiveTournaments();
+          const selectedId = this.selectedTournamentId();
+          if (selectedId !== null) {
+            this.requestTournamentDetail(selectedId);
+          }
         }
       });
 
@@ -48,8 +63,23 @@ export class TournamentService {
     this.ws.sendJson({ type: 'get-active-tournaments' });
   }
 
+  requestTournamentDetail(tournamentId: number): void {
+    if (tournamentId <= 0) {
+      return;
+    }
+    this.ws.sendJson({
+      type: 'get-tournament',
+      tournamentId
+    });
+  }
+
   selectTournament(id: number | null): void {
     this.selectedTournamentId.set(id);
+    if (id !== null && id > 0) {
+      this.requestTournamentDetail(id);
+    } else {
+      this.currentTournament.set(null);
+    }
   }
 
   startTournament(input: Omit<StartTournamentPayload, 'type'>): StartTournamentPayload {
@@ -80,6 +110,17 @@ export class TournamentService {
     return payload;
   }
 
+  saveMatchResult(result: SaveMatchResultInput): void {
+    this.ws.sendJson({
+      type: 'record-match-result',
+      tournamentId: result.tournamentId,
+      matchId: result.matchId,
+      player1Points: Math.max(0, Number(result.player1Points)),
+      player2Points: Math.max(0, Number(result.player2Points)),
+      winnerEntryId: result.winnerEntryId
+    });
+  }
+
   private handleSocketMessage(raw: string): void {
     try {
       const data = JSON.parse(raw) as Record<string, unknown>;
@@ -98,12 +139,14 @@ export class TournamentService {
 
         if (loaded.length > 0) {
           const currentSelected = this.selectedTournamentId();
-          const stillExists = loaded.some((t) => t.id === currentSelected);
-          if (!stillExists) {
-            this.selectedTournamentId.set(loaded[0].id);
-          }
+          const targetId = loaded.some((t) => t.id === currentSelected)
+            ? (currentSelected as number)
+            : loaded[0].id;
+          this.selectedTournamentId.set(targetId);
+          this.requestTournamentDetail(targetId);
         } else {
           this.selectedTournamentId.set(null);
+          this.currentTournament.set(null);
         }
         return;
       }
@@ -136,7 +179,19 @@ export class TournamentService {
           ...list.filter((item) => item.id !== id)
         ]);
         this.selectedTournamentId.set(id);
+        this.requestTournamentDetail(id);
         this.createdSubject.next({ tournament: created });
+        return;
+      }
+
+      if (type === 'tournament-state' || type === 'tournament-changed') {
+        const rawTournament =
+          (data['tournament'] as Record<string, unknown> | undefined) ?? data;
+        const detail = this.mapTournamentDetail(rawTournament);
+        if (detail) {
+          this.currentTournament.set(detail);
+          this.selectedTournamentId.set(detail.id);
+        }
         return;
       }
 
@@ -189,6 +244,100 @@ export class TournamentService {
       playerCount: Number(
         item['playerCount'] ?? item['PlayerCount'] ?? item['player_count'] ?? 0
       )
+    };
+  }
+
+  private mapTournamentDetail(raw: Record<string, unknown>): TournamentDetail | null {
+    const id = Number(raw['id'] ?? raw['Id'] ?? raw['tournamentId'] ?? raw['TournamentId'] ?? 0);
+    if (!Number.isFinite(id) || id <= 0) {
+      return null;
+    }
+
+    const rawStatus = String(raw['status'] ?? raw['Status'] ?? 'Swiss');
+    const status: TournamentStatus =
+      rawStatus === 'TopCut' || rawStatus === 'Completed' ? rawStatus : 'Swiss';
+
+    const rawStandings = Array.isArray(raw['standings'])
+      ? (raw['standings'] as Record<string, unknown>[])
+      : [];
+    const standings: TournamentStandingEntry[] = rawStandings.map((s, idx) => ({
+      entryId: Number(s['entryId'] ?? s['EntryId'] ?? s['id'] ?? idx + 1),
+      playerId: Number(s['playerId'] ?? s['PlayerId'] ?? 0),
+      username: String(s['username'] ?? s['Username'] ?? ''),
+      displayName: String(
+        s['displayName'] ?? s['DisplayName'] ?? s['username'] ?? `Blader ${idx + 1}`
+      ),
+      seed: Number(s['seed'] ?? s['Seed'] ?? idx + 1),
+      wins: Number(s['wins'] ?? s['Wins'] ?? 0),
+      losses: Number(s['losses'] ?? s['Losses'] ?? 0),
+      byes: Number(s['byes'] ?? s['Byes'] ?? 0),
+      pointsGiven: Number(s['pointsGiven'] ?? s['PointsGiven'] ?? s['points_given'] ?? 0),
+      pointsReceived: Number(
+        s['pointsReceived'] ?? s['PointsReceived'] ?? s['points_received'] ?? 0
+      ),
+      isEliminated: Boolean(s['isEliminated'] ?? s['IsEliminated'] ?? s['is_eliminated'] ?? false)
+    }));
+
+    const nameByEntryId = new Map<number, string>();
+    for (const entry of standings) {
+      nameByEntryId.set(entry.entryId, entry.displayName || entry.username);
+    }
+
+    const rawMatches = Array.isArray(raw['matches'])
+      ? (raw['matches'] as Record<string, unknown>[])
+      : [];
+    const matches: TournamentMatchItem[] = rawMatches.map((m, idx) => {
+      const p1EntryId = Number(m['player1EntryId'] ?? m['Player1EntryId'] ?? 0);
+      const rawP2 = m['player2EntryId'] ?? m['Player2EntryId'];
+      const p2EntryId =
+        rawP2 === null || rawP2 === undefined || rawP2 === '' ? null : Number(rawP2);
+      const rawWinner = m['winnerEntryId'] ?? m['WinnerEntryId'];
+      const winnerEntryId =
+        rawWinner === null || rawWinner === undefined || rawWinner === ''
+          ? null
+          : Number(rawWinner);
+
+      return {
+        id: Number(m['id'] ?? m['Id'] ?? idx + 1),
+        tournamentId: id,
+        stage: String(m['stage'] ?? m['Stage'] ?? 'Swiss'),
+        roundNumber: Number(m['roundNumber'] ?? m['RoundNumber'] ?? 1),
+        bracketSlot: Number(m['bracketSlot'] ?? m['BracketSlot'] ?? idx + 1),
+        player1EntryId: p1EntryId,
+        player1Name: String(
+          m['player1Name'] ?? m['Player1Name'] ?? nameByEntryId.get(p1EntryId) ?? `Entry #${p1EntryId}`
+        ),
+        player2EntryId: p2EntryId,
+        player2Name:
+          p2EntryId === null
+            ? 'BYE'
+            : String(
+                m['player2Name'] ??
+                  m['Player2Name'] ??
+                  nameByEntryId.get(p2EntryId) ??
+                  `Entry #${p2EntryId}`
+              ),
+        winnerEntryId,
+        player1Points: Number(m['player1Points'] ?? m['Player1Points'] ?? 0),
+        player2Points: Number(m['player2Points'] ?? m['Player2Points'] ?? 0),
+        isCompleted: Boolean(m['isCompleted'] ?? m['IsCompleted'] ?? false)
+      };
+    });
+
+    return {
+      id,
+      name: String(raw['name'] ?? raw['Name'] ?? 'Untitled Tournament'),
+      status,
+      currentRound: Number(raw['currentRound'] ?? raw['CurrentRound'] ?? 1),
+      swissRoundsTotal: Number(
+        raw['swissRoundsTotal'] ?? raw['SwissRoundsTotal'] ?? 0
+      ),
+      topCutSize: Number(raw['topCutSize'] ?? raw['TopCutSize'] ?? 0),
+      includeThirdPlaceMatch: Boolean(
+        raw['includeThirdPlaceMatch'] ?? raw['IncludeThirdPlaceMatch'] ?? false
+      ),
+      standings,
+      matches
     };
   }
 }

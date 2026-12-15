@@ -2,15 +2,15 @@ import { Component, computed, inject, OnInit, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
 import { NgbAlertModule } from '@ng-bootstrap/ng-bootstrap';
-import { TournamentService } from '../../services/tournament-service';
-import { PlayerDraft } from '../../model/player-draft.model';
+import { TournamentService } from '../../../services/tournament-service';
+import { PlayerDraft } from '../../../model/player-draft.model';
+import { ActiveTournamentSelectorComponent } from '../../shared/active-tournament-selector.component';
 
 @Component({
   selector: 'app-manage-tournament',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink, NgbAlertModule],
+  imports: [CommonModule, FormsModule, NgbAlertModule, ActiveTournamentSelectorComponent],
   templateUrl: './manage-tournament.component.html',
   styleUrl: './manage-tournament.component.less'
 })
@@ -35,10 +35,6 @@ export class ManageTournamentComponent implements OnInit {
   protected readonly isSubmitting = signal(false);
   protected readonly errorMessage = signal<string | null>(null);
   protected readonly statusMessage = signal<string | null>(null);
-
-  protected readonly selectedTournament = computed(() =>
-    this.activeTournaments().find((t) => t.id === this.selectedTournamentId()) ?? null
-  );
 
   protected readonly formatSummary = computed(() => {
     const swiss = Number(this.swissRounds());
@@ -99,9 +95,8 @@ export class ManageTournamentComponent implements OnInit {
     }
   }
 
-  protected selectTournament(idValue: string | number): void {
-    const parsed = Number(idValue);
-    this.tournamentService.selectTournament(Number.isNaN(parsed) ? null : parsed);
+  protected selectTournament(idValue: number | null): void {
+    this.tournamentService.selectTournament(idValue);
   }
 
   protected onTopCutChange(value: number): void {

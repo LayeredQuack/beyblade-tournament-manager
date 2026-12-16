@@ -2,7 +2,6 @@ using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
 using BeybladeTournamentServer.Data;
-using BeybladeTournamentServer.Models;
 using BeybladeTournamentServer.Services;
 using BeybladeTournamentServer.SocketMessage;
 using BeybladeTournamentServer.TournamentLogic;
@@ -135,11 +134,39 @@ app.Urls.Add($"http://0.0.0.0:{port}");   // listen on all interfaces
 
 app.Run();
 
-static long ExtractTournamentId(string message)
+static string SerializeEnvelope<TPayload>(
+    string type,
+    TPayload payload,
+    JsonSerializerOptions options,
+    Guid? requestId = null)
 {
-    using var doc = JsonDocument.Parse(message);
-    var root = doc.RootElement;
+    var envelope = new SocketEnvelope<TPayload>(
+        Type: type,
+        RequestId: requestId,
+        Payload: payload);
 
+    return JsonSerializer.Serialize(envelope, options);
+}
+
+static string SerializeError(
+    string code,
+    string message,
+    JsonSerializerOptions options,
+    Guid? requestId = null,
+    IReadOnlyDictionary<string, IReadOnlyList<string>>? details = null)
+{
+    return SerializeEnvelope(
+        SocketMessageTypes.Error,
+        new SocketErrorResponsePayload(
+            Code: code,
+            Message: message,
+            Details: details),
+        options,
+        requestId);
+}
+
+static long ExtractTournamentId(JsonElement root, JsonSerializerOptions options)
+{
     if (root.ValueKind != JsonValueKind.Object)
     {
         return 0;
@@ -163,7 +190,7 @@ static long ExtractTournamentId(string message)
     {
         var payload = JsonSerializer.Deserialize<GetTournamentRequestPayload>(
             payloadProp.GetRawText(),
-            new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+            options);
         if (payload is not null)
         {
             return payload.TournamentId;
@@ -179,117 +206,133 @@ static async Task<string> HandleTextMessageAsync(
     ILogger logger,
     CancellationToken cancellationToken)
 {
-    var camelCaseOptions = new JsonSerializerOptions
+    var jsonOptions = new JsonSerializerOptions
     {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        PropertyNameCaseInsensitive = true
     };
+
+    Guid? requestId = null;
 
     try
     {
-        var envelope = JsonSerializer.Deserialize<SocketEnvelope>(
+        using var doc = JsonDocument.Parse(message);
+        var root = doc.RootElement;
+
+        var envelope = JsonSerializer.Deserialize<SocketEnvelope<JsonElement>>(
             message,
-            new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+            jsonOptions);
+        requestId = envelope?.RequestId;
 
         if (string.Equals(envelope?.Type, SocketMessageTypes.GetActiveTournaments, StringComparison.OrdinalIgnoreCase))
         {
             var tournaments = await storeService.GetActiveTournamentsAsync(cancellationToken);
-            return JsonSerializer.Serialize(new
-            {
-                type = SocketMessageTypes.ActiveTournamentsLoaded,
-                tournaments
-            }, camelCaseOptions);
+            return SerializeEnvelope(
+                SocketMessageTypes.ActiveTournamentsLoaded,
+                new ActiveTournamentsLoadedResponsePayload(tournaments),
+                jsonOptions,
+                requestId);
         }
 
         if (string.Equals(envelope?.Type, SocketMessageTypes.StartTournament, StringComparison.OrdinalIgnoreCase))
         {
-            var startRequest = JsonSerializer.Deserialize<StartTournamentMessage>(
-                message,
-                new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+            StartTournamentRequestPayload? startRequest = null;
+
+            if (envelope is not null && envelope.Payload.ValueKind == JsonValueKind.Object)
+            {
+                startRequest = JsonSerializer.Deserialize<StartTournamentRequestPayload>(
+                    envelope.Payload.GetRawText(),
+                    jsonOptions);
+            }
+            else if (root.ValueKind == JsonValueKind.Object)
+            {
+                startRequest = JsonSerializer.Deserialize<StartTournamentRequestPayload>(
+                    message,
+                    jsonOptions);
+            }
+
             if (startRequest is null)
             {
-                return JsonSerializer.Serialize(new
-                {
-                    type = SocketMessageTypes.Error,
-                    message = "Invalid start-tournament payload."
-                }, camelCaseOptions);
+                return SerializeError(
+                    "INVALID_PAYLOAD",
+                    "Invalid start-tournament payload.",
+                    jsonOptions,
+                    requestId);
             }
 
             var created = await storeService.CreateTournamentAsync(startRequest, cancellationToken);
 
-            return JsonSerializer.Serialize(new
-            {
-                type = SocketMessageTypes.TournamentCreated,
-                tournamentId = created.TournamentId,
-                tournamentName = created.TournamentName,
-                swissRounds = created.SwissRounds,
-                topCutSize = created.TopCutSize,
-                playerCount = created.PlayerCount
-            }, camelCaseOptions);
+            return SerializeEnvelope(
+                SocketMessageTypes.TournamentCreated,
+                created,
+                jsonOptions,
+                requestId);
         }
 
         if (string.Equals(envelope?.Type, SocketMessageTypes.GetTournament, StringComparison.OrdinalIgnoreCase))
         {
-            long tournamentId = ExtractTournamentId(message);
+            long tournamentId = ExtractTournamentId(root, jsonOptions);
 
             if (tournamentId <= 0)
             {
-                return JsonSerializer.Serialize(new
-                {
-                    type = SocketMessageTypes.Error,
-                    message = "Tournament ID must be a positive integer."
-                }, camelCaseOptions);
+                return SerializeError(
+                    "INVALID_TOURNAMENT_ID",
+                    "Tournament ID must be a positive integer.",
+                    jsonOptions,
+                    requestId);
             }
 
             var snapshot = await storeService.GetTournamentAsync(tournamentId, cancellationToken);
 
             if (snapshot is null)
             {
-                return JsonSerializer.Serialize(new
-                {
-                    type = SocketMessageTypes.Error,
-                    message = $"Tournament with ID {tournamentId} not found."
-                }, camelCaseOptions);
+                return SerializeError(
+                    "NOT_FOUND",
+                    $"Tournament with ID {tournamentId} not found.",
+                    jsonOptions,
+                    requestId);
             }
 
-            return JsonSerializer.Serialize(new
-            {
-                type = SocketMessageTypes.TournamentState,
-                tournament = snapshot
-            }, camelCaseOptions);
+            return SerializeEnvelope(
+                SocketMessageTypes.TournamentState,
+                new TournamentStateResponsePayload(snapshot),
+                jsonOptions,
+                requestId);
         }
+
+        return SerializeError(
+            "UNSUPPORTED_MESSAGE_TYPE",
+            $"Unsupported message type: {envelope?.Type ?? "(missing)"}",
+            jsonOptions,
+            requestId);
     }
     catch (KeyNotFoundException ex)
     {
         logger.LogWarning(ex, "Requested resource not found handling WebSocket message");
-        return JsonSerializer.Serialize(new
-        {
-            type = SocketMessageTypes.Error,
-            message = ex.Message
-        }, camelCaseOptions);
+        return SerializeError("NOT_FOUND", ex.Message, jsonOptions, requestId);
     }
     catch (ArgumentException ex)
     {
         logger.LogWarning(ex, "Validation error handling WebSocket message");
-        return JsonSerializer.Serialize(new
-        {
-            type = SocketMessageTypes.Error,
-            message = ex.Message
-        }, camelCaseOptions);
+        return SerializeError("VALIDATION_ERROR", ex.Message, jsonOptions, requestId);
+    }
+    catch (InvalidOperationException ex)
+    {
+        logger.LogWarning(ex, "Invalid tournament configuration handling WebSocket message");
+        return SerializeError("INVALID_FORMAT", ex.Message, jsonOptions, requestId);
     }
     catch (JsonException ex)
     {
         logger.LogWarning(ex, "JSON parse error on WebSocket message");
-        return $"server: {message}";
+        return SerializeError("INVALID_JSON", "Malformed JSON message.", jsonOptions, requestId);
     }
     catch (Exception ex)
     {
         logger.LogError(ex, "Error handling WebSocket message");
-        return JsonSerializer.Serialize(new
-        {
-            type = SocketMessageTypes.Error,
-            message = "Failed to process tournament request."
-        }, camelCaseOptions);
+        return SerializeError(
+            "INTERNAL_ERROR",
+            "Failed to process tournament request.",
+            jsonOptions,
+            requestId);
     }
-
-    return $"server: {message}";
 }

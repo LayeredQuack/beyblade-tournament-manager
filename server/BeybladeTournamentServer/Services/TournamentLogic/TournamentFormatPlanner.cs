@@ -1,4 +1,4 @@
-using BeybladeTournamentServer.Models;
+using BeybladeTournamentServer.SocketMessage;
 
 namespace BeybladeTournamentServer.TournamentLogic;
 
@@ -18,13 +18,13 @@ public sealed record TournamentFormat(
 
 public sealed class TournamentFormatPlanner
 {
-    public TournamentFormat CreateFormat(StartTournamentMessage message)
+    public TournamentFormat CreateFormat(StartTournamentRequestPayload message)
     {
         ArgumentNullException.ThrowIfNull(message);
 
         var playerCount = message.Players?.Count ?? 0;
 
-        if (string.IsNullOrWhiteSpace(message.TournamentName))
+        if (string.IsNullOrWhiteSpace(message.Name))
         {
             throw new InvalidOperationException(
                 "Tournament name is required.");
@@ -36,7 +36,7 @@ public sealed class TournamentFormatPlanner
                 "A tournament requires at least two players.");
         }
 
-        if (message.SwissRounds < 0)
+        if (message.SwissRoundsTotal < 0)
         {
             throw new InvalidOperationException(
                 "Swiss rounds cannot be negative.");
@@ -48,7 +48,7 @@ public sealed class TournamentFormatPlanner
                 "Top cut size cannot be negative.");
         }
 
-        if (message.SwissRounds == 0)
+        if (message.SwissRoundsTotal == 0)
         {
             return CreateSingleEliminationFormat(message, playerCount);
         }
@@ -57,7 +57,7 @@ public sealed class TournamentFormatPlanner
     }
 
     private static TournamentFormat CreateSwissFormat(
-        StartTournamentMessage message,
+        StartTournamentRequestPayload message,
         int playerCount)
     {
         if (message.TopCutSize > playerCount)
@@ -72,26 +72,20 @@ public sealed class TournamentFormatPlanner
                 "Top cut size must be zero or at least two.");
         }
 
-        if (message.IncludeThirdPlaceMatch && message.TopCutSize < 4)
-        {
-            throw new InvalidOperationException(
-                "A third-place playoff requires a top cut of at least four players.");
-        }
-
         var mode = message.TopCutSize == 0
             ? TournamentStartMode.SwissOnly
             : TournamentStartMode.SwissThenTopCut;
 
         return new TournamentFormat(
             StartMode: mode,
-            SwissRounds: message.SwissRounds,
+            SwissRounds: message.SwissRoundsTotal,
             TopCutSize: message.TopCutSize,
-            IncludeThirdPlaceMatch: message.IncludeThirdPlaceMatch,
+            IncludeThirdPlaceMatch: false,
             PlayerCount: playerCount);
     }
 
     private static TournamentFormat CreateSingleEliminationFormat(
-        StartTournamentMessage message,
+        StartTournamentRequestPayload message,
         int playerCount)
     {
         if (message.TopCutSize < 2)
@@ -106,20 +100,14 @@ public sealed class TournamentFormatPlanner
         if (message.TopCutSize != playerCount)
         {
             throw new InvalidOperationException(
-                "When swissRounds is zero, topCutSize must equal the number of players.");
-        }
-
-        if (message.IncludeThirdPlaceMatch && playerCount < 4)
-        {
-            throw new InvalidOperationException(
-                "A third-place playoff requires at least four players.");
+                "When swissRoundsTotal is zero, topCutSize must equal the number of players.");
         }
 
         return new TournamentFormat(
             StartMode: TournamentStartMode.SingleElimination,
             SwissRounds: 0,
             TopCutSize: playerCount,
-            IncludeThirdPlaceMatch: message.IncludeThirdPlaceMatch,
+            IncludeThirdPlaceMatch: false,
             PlayerCount: playerCount);
     }
 }

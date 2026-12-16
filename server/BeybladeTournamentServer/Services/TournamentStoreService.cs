@@ -1,26 +1,9 @@
 using System.Data;
-using BeybladeTournamentServer.Models;
+using BeybladeTournamentServer.SocketMessage;
 using BeybladeTournamentServer.TournamentLogic;
 using Microsoft.Data.Sqlite;
-using SocketMatch = BeybladeTournamentServer.SocketMessage.TournamentMatch;
-using SocketPlayer = BeybladeTournamentServer.SocketMessage.TournamentPlayer;
-using SocketSnapshot = BeybladeTournamentServer.SocketMessage.TournamentSnapshot;
-using SocketStanding = BeybladeTournamentServer.SocketMessage.TournamentStanding;
-using SocketSummary = BeybladeTournamentServer.SocketMessage.TournamentSummary;
-using SocketStatusValues = BeybladeTournamentServer.SocketMessage.TournamentStatusValues;
 
 namespace BeybladeTournamentServer.Services;
-
-public sealed record ActiveTournamentListItem(
-    long Id,
-    string Name,
-    string Status,
-    int CurrentRound,
-    int SwissRoundsTotal,
-    int TopCutSize,
-    bool IncludeThirdPlaceMatch,
-    int PlayerCount
-);
 
 public sealed class TournamentStoreService
 {
@@ -45,53 +28,44 @@ public sealed class TournamentStoreService
         _singleEliminationEngine = singleEliminationEngine;
     }
 
-    public async Task<IReadOnlyList<ActiveTournamentListItem>> GetActiveTournamentsAsync(
+    public async Task<IReadOnlyList<TournamentSnapshot>> GetActiveTournamentsAsync(
         CancellationToken cancellationToken = default)
     {
         await using var connection = new SqliteConnection(_connectionString);
         await connection.OpenAsync(cancellationToken);
 
         const string sql = """
-            SELECT
-                t.id,
-                t.name,
-                t.status,
-                t.current_round,
-                t.swiss_rounds_total,
-                t.top_cut_size,
-                t.include_third_place_match,
-                COUNT(te.id) AS player_count
-            FROM tournaments t
-            LEFT JOIN tournament_entries te ON te.tournament_id = t.id
-            WHERE t.status != @completedStatus
-            GROUP BY t.id
-            ORDER BY t.id DESC;
+            SELECT id
+            FROM tournaments
+            WHERE status != @completedStatus
+            ORDER BY id DESC;
             """;
 
-        await using var cmd = new SqliteCommand(sql, connection);
-        cmd.Parameters.AddWithValue("@completedStatus", SocketStatusValues.Completed);
-
-        var results = new List<ActiveTournamentListItem>();
-        await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
-
-        while (await reader.ReadAsync(cancellationToken))
+        var tournamentIds = new List<long>();
+        await using (var cmd = new SqliteCommand(sql, connection))
         {
-            results.Add(new ActiveTournamentListItem(
-                Id: reader.GetInt64(0),
-                Name: reader.GetString(1),
-                Status: reader.GetString(2),
-                CurrentRound: reader.GetInt32(3),
-                SwissRoundsTotal: reader.GetInt32(4),
-                TopCutSize: reader.GetInt32(5),
-                IncludeThirdPlaceMatch: reader.GetInt32(6) != 0,
-                PlayerCount: reader.GetInt32(7)
-            ));
+            cmd.Parameters.AddWithValue("@completedStatus", TournamentStatusValues.Completed);
+            await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
+            while (await reader.ReadAsync(cancellationToken))
+            {
+                tournamentIds.Add(reader.GetInt64(0));
+            }
         }
 
-        return results;
+        var snapshots = new List<TournamentSnapshot>(tournamentIds.Count);
+        foreach (var id in tournamentIds)
+        {
+            var snapshot = await GetTournamentAsync(id, cancellationToken);
+            if (snapshot is not null)
+            {
+                snapshots.Add(snapshot);
+            }
+        }
+
+        return snapshots;
     }
 
-    public async Task<SocketSnapshot?> GetTournamentAsync(
+    public async Task<TournamentSnapshot?> GetTournamentAsync(
         long tournamentId,
         CancellationToken cancellationToken = default)
     {
@@ -113,14 +87,14 @@ public sealed class TournamentStoreService
             GROUP BY t.id;
             """;
 
-        SocketSummary? summary = null;
+        TournamentSummary? summary = null;
         await using (var cmd = new SqliteCommand(tournamentSql, connection))
         {
             cmd.Parameters.AddWithValue("@tournamentId", tournamentId);
             await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
             if (await reader.ReadAsync(cancellationToken))
             {
-                summary = new SocketSummary(
+                summary = new TournamentSummary(
                     Id: reader.GetInt64(0),
                     Name: reader.GetString(1),
                     Status: reader.GetString(2),
@@ -163,9 +137,9 @@ public sealed class TournamentStoreService
                 te.seed ASC;
             """;
 
-        var players = new List<SocketPlayer>();
-        var standings = new List<SocketStanding>();
-        var playersByEntryId = new Dictionary<long, SocketPlayer>();
+        var players = new List<TournamentPlayer>();
+        var standings = new List<TournamentStanding>();
+        var playersByEntryId = new Dictionary<long, TournamentPlayer>();
 
         await using (var entriesCmd = new SqliteCommand(entriesSql, connection))
         {
@@ -188,7 +162,7 @@ public sealed class TournamentStoreService
                 var pointsGiven = reader2.GetInt32(9);
                 var pointsReceived = reader2.GetInt32(10);
 
-                var player = new SocketPlayer(
+                var player = new TournamentPlayer(
                     EntryId: entryId,
                     PlayerId: playerId,
                     Username: username,
@@ -201,7 +175,7 @@ public sealed class TournamentStoreService
                 players.Add(player);
                 playersByEntryId[entryId] = player;
 
-                standings.Add(new SocketStanding(
+                standings.Add(new TournamentStanding(
                     Rank: rank,
                     Player: player,
                     Wins: wins,
@@ -233,7 +207,7 @@ public sealed class TournamentStoreService
             ORDER BY m.round_number, m.bracket_slot, m.id;
             """;
 
-        var matches = new List<SocketMatch>();
+        var matches = new List<TournamentMatch>();
         await using (var matchesCmd = new SqliteCommand(matchesSql, connection))
         {
             matchesCmd.Parameters.AddWithValue("@tournamentId", tournamentId);
@@ -263,7 +237,7 @@ public sealed class TournamentStoreService
                     continue;
                 }
 
-                SocketPlayer? p2 = null;
+                TournamentPlayer? p2 = null;
                 if (player2EntryId.HasValue && playersByEntryId.TryGetValue(player2EntryId.Value, out var foundP2))
                 {
                     p2 = foundP2;
@@ -271,7 +245,7 @@ public sealed class TournamentStoreService
 
                 var isBye = p2 is null;
 
-                matches.Add(new SocketMatch(
+                matches.Add(new TournamentMatch(
                     Id: id,
                     TournamentId: tournamentIdVal,
                     Stage: stage,
@@ -289,7 +263,7 @@ public sealed class TournamentStoreService
             }
         }
 
-        return new SocketSnapshot(
+        return new TournamentSnapshot(
             Tournament: summary,
             Players: players,
             Standings: standings,
@@ -298,10 +272,10 @@ public sealed class TournamentStoreService
     }
 
     public async Task<CreatedTournamentResult> CreateTournamentAsync(
-        StartTournamentMessage request,
+        StartTournamentRequestPayload request,
         CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(request.TournamentName))
+        if (string.IsNullOrWhiteSpace(request.Name))
         {
             throw new ArgumentException("Tournament name is required.");
         }
@@ -313,7 +287,7 @@ public sealed class TournamentStoreService
 
         var playerCount = request.Players.Count;
         var normalizedRequest = request.TopCutSize > playerCount
-            ? request with { SwissRounds = 0, TopCutSize = playerCount }
+            ? request with { SwissRoundsTotal = 0, TopCutSize = playerCount }
             : request;
 
         var format = _formatPlanner.CreateFormat(normalizedRequest);
@@ -361,13 +335,15 @@ public sealed class TournamentStoreService
                     {
                         playerId = Convert.ToInt32(existing);
 
-                        await using var updateCmd = new SqliteCommand(
+                        await using (var updateCmd = new SqliteCommand(
                             "UPDATE players SET display_name = @displayName WHERE id = @id;",
                             connection,
-                            tx);
-                        updateCmd.Parameters.AddWithValue("@displayName", displayName);
-                        updateCmd.Parameters.AddWithValue("@id", playerId);
-                        await updateCmd.ExecuteNonQueryAsync(cancellationToken);
+                            tx))
+                        {
+                            updateCmd.Parameters.AddWithValue("@displayName", displayName);
+                            updateCmd.Parameters.AddWithValue("@id", playerId);
+                            await updateCmd.ExecuteNonQueryAsync(cancellationToken);
+                        }
                     }
                     else
                     {
@@ -399,8 +375,8 @@ public sealed class TournamentStoreService
             }
 
             var initialStatus = format.StartMode == TournamentStartMode.SingleElimination
-                ? SocketStatusValues.TopCut
-                : SocketStatusValues.Swiss;
+                ? TournamentStatusValues.TopCut
+                : TournamentStatusValues.Swiss;
 
             long tournamentId;
             await using (var insertTournamentCmd = new SqliteCommand(
@@ -412,7 +388,7 @@ public sealed class TournamentStoreService
                 connection,
                 tx))
             {
-                insertTournamentCmd.Parameters.AddWithValue("@name", normalizedRequest.TournamentName.Trim());
+                insertTournamentCmd.Parameters.AddWithValue("@name", normalizedRequest.Name.Trim());
                 insertTournamentCmd.Parameters.AddWithValue("@status", initialStatus);
                 insertTournamentCmd.Parameters.AddWithValue("@swissRounds", format.SwissRounds);
                 insertTournamentCmd.Parameters.AddWithValue("@topCutSize", format.TopCutSize);
@@ -514,12 +490,12 @@ public sealed class TournamentStoreService
             _logger.LogInformation(
                 "Created tournament {TournamentId} ({Name}) with {Count} players in SQLite.",
                 tournamentId,
-                normalizedRequest.TournamentName.Trim(),
+                normalizedRequest.Name.Trim(),
                 uniquePlayerIds.Count);
 
             return new CreatedTournamentResult(
                 Convert.ToInt32(tournamentId),
-                normalizedRequest.TournamentName.Trim(),
+                normalizedRequest.Name.Trim(),
                 format.SwissRounds,
                 format.TopCutSize,
                 uniquePlayerIds.Count);

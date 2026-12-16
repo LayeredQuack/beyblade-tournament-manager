@@ -18,4 +18,8 @@
     <PackageReference Include="System.IO.Abstractions" Version="21.1.1" />
   </ItemGroup>
 
+  <Target Name="GenerateSocketMessageTs" AfterTargets="Build" Condition="'$(SkipTypeGen)' != 'true'">
+    <Exec Command="node &quot;$(MSBuildProjectDirectory)/scripts/generate-socket-ts.mjs&quot;" />
+  </Target>
+
 </Project>

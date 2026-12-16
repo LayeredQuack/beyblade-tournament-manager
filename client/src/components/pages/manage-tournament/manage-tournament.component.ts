@@ -3,8 +3,8 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { NgbAlertModule } from '@ng-bootstrap/ng-bootstrap';
+import { TournamentSetupPlayer } from '../../../generated/socket-message';
 import { TournamentService } from '../../../services/tournament-service';
-import { PlayerDraft } from '../../../model/player-draft.model';
 import { ActiveTournamentSelectorComponent } from '../../shared/active-tournament-selector.component';
 
 @Component({
@@ -24,7 +24,7 @@ export class ManageTournamentComponent implements OnInit {
 
   protected readonly newUsername = signal('');
   protected readonly newDisplayName = signal('');
-  protected readonly players = signal<PlayerDraft[]>([]);
+  protected readonly players = signal<TournamentSetupPlayer[]>([]);
 
   protected readonly activeTournaments = this.tournamentService.activeTournaments;
   protected readonly selectedTournamentId = this.tournamentService.selectedTournamentId;
@@ -169,14 +169,15 @@ export class ManageTournamentComponent implements OnInit {
     this.statusMessage.set(null);
 
     const sent = this.tournamentService.startTournament({
-      tournamentName: this.tournamentName(),
-      swissRounds: this.swissRounds(),
+      name: this.tournamentName(),
+      swissRoundsTotal: this.swissRounds(),
       topCutSize: this.topCutSize(),
-      includeThirdPlaceMatch: this.includeThirdPlaceMatch(),
-      players: this.players()
+      players: this.players().map((p) => ({
+        username: p.username,
+        displayName: p.displayName,
+      })),
     });
-
-    this.swissRounds.set(sent.swissRounds);
+    this.swissRounds.set(sent.swissRoundsTotal);
     this.topCutSize.set(sent.topCutSize);
   }
 }

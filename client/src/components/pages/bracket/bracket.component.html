@@ -8,105 +8,92 @@
 </div>
 
 @if (errorMessage(); as err) {
-  <ngb-alert type="danger" (closed)="errorMessage.set(null)" class="mb-3">
-    {{ err }}
-  </ngb-alert>
+<ngb-alert type="danger" (closed)="errorMessage.set(null)" class="mb-3">
+  {{ err }}
+</ngb-alert>
 }
 
 @if (statusMessage(); as msg) {
-  <ngb-alert type="info" (closed)="statusMessage.set(null)" class="mb-3">
-    {{ msg }}
-  </ngb-alert>
+<ngb-alert type="info" (closed)="statusMessage.set(null)" class="mb-3">
+  {{ msg }}
+</ngb-alert>
 }
 
-<app-active-tournament-selector
-  [tournaments]="activeTournaments()"
-  [selectedTournamentId]="selectedTournamentId()"
-  [showOpenBracket]="false"
-  emptyHint="No active tournaments found. Start one on Manage Tournament."
-  (tournamentSelected)="onTournamentSelected($event)"
-/>
+<app-active-tournament-selector [tournaments]="activeTournaments()" [selectedTournamentId]="selectedTournamentId()"
+  [showOpenBracket]="false" emptyHint="No active tournaments found. Start one on Manage Tournament."
+  (tournamentSelected)="onTournamentSelected($event)" />
 
 @if (tournament(); as active) {
-  <div class="row g-4">
-    <!-- Ranked Standings (eliminated bladers at bottom) -->
-    <div class="col-xl-4">
-      <section class="card bg-dark text-light border-secondary">
-        <div class="card-header border-secondary d-flex align-items-center justify-content-between">
-          <span class="fw-semibold">Standings</span>
-          <span class="badge text-bg-secondary">{{ rankedStandings().length }} Bladers</span>
-        </div>
-        <div class="card-body p-0">
-          <div class="table-responsive">
-            <table class="table table-dark table-striped table-hover table-bordered align-middle mb-0">
-              <thead>
-                <tr>
-                  <th scope="col" style="width: 3.5rem;">#</th>
-                  <th scope="col">Blader</th>
-                  <th scope="col" class="text-center">W-L</th>
-                  <th scope="col" class="text-center">Pts</th>
-                  <th scope="col" class="text-center">Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                @if (rankedStandings().length === 0) {
-                  <tr>
-                    <td colspan="5" class="text-center text-secondary py-4">
-                      No standings data available yet.
-                    </td>
-                  </tr>
-                } @else {
-                  @for (entry of rankedStandings(); track entry.entryId; let idx = $index) {
-                    <tr [class.opacity-50]="entry.isEliminated">
-                      <td class="fw-semibold">{{ idx + 1 }}</td>
-                      <td>
-                        <div class="fw-medium">{{ entry.displayName }}</div>
-                        <div class="small text-secondary">{{ entry.username }}</div>
-                      </td>
-                      <td class="text-center">{{ entry.wins }}-{{ entry.losses }}</td>
-                      <td class="text-center">{{ entry.pointsGiven }}</td>
-                      <td class="text-center">
-                        @if (entry.isEliminated) {
-                          <span class="badge text-bg-danger">Eliminated</span>
-                        } @else {
-                          <span class="badge text-bg-success">Active</span>
-                        }
-                      </td>
-                    </tr>
+<div class="row g-4">
+  <!-- Ranked Standings (eliminated bladers at bottom) -->
+  <div class="col-xl-4">
+    <section class="card bg-dark text-light border-secondary">
+      <div class="card-header border-secondary d-flex align-items-center justify-content-between">
+        <span class="fw-semibold">Standings</span>
+        <span class="badge text-bg-secondary">{{ rankedStandings().length }} Bladers</span>
+      </div>
+      <div class="card-body p-0">
+        <div class="table-responsive">
+          <table class="table table-dark table-striped table-hover table-bordered align-middle mb-0">
+            <thead>
+              <tr>
+                <th scope="col" style="width: 3.5rem;">#</th>
+                <th scope="col">Blader</th>
+                <th scope="col" class="text-center">W-L</th>
+                <th scope="col" class="text-center">Pts</th>
+                <th scope="col" class="text-center">Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              @if (rankedStandings().length === 0) {
+              <tr>
+                <td colspan="5" class="text-center text-secondary py-4">
+                  No standings data available yet.
+                </td>
+              </tr>
+              } @else {
+              @for (entry of rankedStandings(); track entry.player.entryId; let idx = $index) {
+              <tr [class.opacity-50]="entry.player.isEliminated">
+                <td class="fw-semibold">{{ idx + 1 }}</td>
+                <td>
+                  <div class="fw-medium">{{ entry.player.displayName }}</div>
+                  <div class="small text-secondary">{{ entry.player.username }}</div>
+                </td>
+                <td class="text-center">{{ entry.wins }}-{{ entry.losses }}</td>
+                <td class="text-center">{{ entry.pointsGiven }}</td>
+                <td class="text-center">
+                  @if (entry.player.isEliminated) {
+                  <span class="badge text-bg-danger">Eliminated</span>
+                  } @else {
+                  <span class="badge text-bg-success">Active</span>
                   }
-                }
-              </tbody>
-            </table>
-          </div>
+                </td>
+              </tr>
+              }
+              }
+            </tbody>
+          </table>
         </div>
-      </section>
-    </div>
+      </div>
+    </section>
+  </div>
 
-    <!-- Swiss Rounds or Top Cut / Single Elimination -->
-    <div class="col-xl-8">
-      @if (isEliminationStage()) {
-        <app-top-cut
-          [matches]="active.matches"
-          [standings]="rankedStandings()"
-          [topCutSize]="active.topCutSize"
-          [includeThirdPlaceMatch]="active.includeThirdPlaceMatch"
-          (matchResult)="onTopCutMatchResult($event)"
-          (championChange)="onChampionChange($event)"
-        />
-      } @else {
-        <app-swiss-display
-          [matches]="active.matches"
-          [swissRoundsTotal]="active.swissRoundsTotal"
-          (saveMatch)="onSaveSwissMatch($event)"
-          (cancelEdit)="onCancelSwissMatchEdit($event)"
-        />
-      }
-    </div>
+  <!-- Swiss Rounds or Top Cut / Single Elimination -->
+  <div class="col-xl-8">
+    @if (isEliminationStage()) {
+    <app-top-cut [matches]="active.matches" [standings]="rankedStandings()" [topCutSize]="active.tournament.topCutSize"
+      [includeThirdPlaceMatch]="false" (matchResult)="onTopCutMatchResult($event)"
+      (championChange)="onChampionChange($event)" />
+    } @else {
+    <app-swiss-display [matches]="active.matches" [swissRoundsTotal]="active.tournament.swissRoundsTotal"
+      (saveMatch)="onSaveSwissMatch($event)" (cancelEdit)="onCancelSwissMatchEdit($event)" />
+    }
   </div>
+</div>
 } @else {
-  <div class="card bg-dark text-light border-secondary">
-    <div class="card-body text-secondary">
-      Select an active tournament above to view standings and matches.
-    </div>
+<div class="card bg-dark text-light border-secondary">
+  <div class="card-body text-secondary">
+    Select an active tournament above to view standings and matches.
   </div>
+</div>
 }

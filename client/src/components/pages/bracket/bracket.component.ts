@@ -7,9 +7,10 @@ import { SwissDisplayComponent } from './swiss/swiss-display.component/swiss-dis
 import { TopCutComponent, TopCutMatchResult } from './top-cut.component/top-cut.component';
 import { BracketPlayer } from './top-cut.component/bracket.util';
 import {
-  TournamentMatchItem,
-  TournamentStandingEntry,
-} from '../../../model/tournament-detail.model';
+  TournamentMatch,
+  TournamentStanding,
+  TournamentSummary,
+} from '../../../generated/socket-message';
 import { SwissMatchSaveEvent } from './swiss/swiss-row.component/swiss-row.component';
 import { ActiveTournamentSelectorComponent } from '../../shared/active-tournament-selector.component';
 
@@ -36,27 +37,32 @@ export class BracketComponent implements OnInit {
   protected readonly statusMessage = signal<string | null>(null);
   protected readonly errorMessage = signal<string | null>(null);
 
+  protected readonly summary = computed<TournamentSummary | null>(
+    () => this.tournament()?.tournament ?? null
+  );
+
   protected readonly isEliminationStage = computed(() => {
-    const detail = this.tournament();
-    if (!detail) {
+    const snap = this.tournament();
+    if (!snap) {
       return false;
     }
-    if (detail.status === 'TopCut' || detail.status === 'Completed') {
+    const info = snap.tournament;
+    if (info.status === 'TopCut' || info.status === 'Completed') {
       return true;
     }
-    if (detail.swissRoundsTotal === 0) {
+    if (info.swissRoundsTotal === 0) {
       return true;
     }
-    return detail.matches.some(
-      (m: TournamentMatchItem) => m.stage.toLowerCase() !== 'swiss'
+    return snap.matches.some(
+      (m: TournamentMatch) => m.stage.toLowerCase() !== 'swiss'
     );
   });
 
-  protected readonly rankedStandings = computed<TournamentStandingEntry[]>(() => {
+  protected readonly rankedStandings = computed<TournamentStanding[]>(() => {
     const entries = [...(this.tournament()?.standings ?? [])];
     return entries.sort((a, b) => {
-      if (a.isEliminated !== b.isEliminated) {
-        return a.isEliminated ? 1 : -1;
+      if (a.player.isEliminated !== b.player.isEliminated) {
+        return a.player.isEliminated ? 1 : -1;
       }
       if (b.wins !== a.wins) {
         return b.wins - a.wins;
@@ -69,7 +75,7 @@ export class BracketComponent implements OnInit {
       if (b.pointsGiven !== a.pointsGiven) {
         return b.pointsGiven - a.pointsGiven;
       }
-      return a.seed - b.seed;
+      return a.player.seed - b.player.seed;
     });
   });
 
@@ -96,15 +102,15 @@ export class BracketComponent implements OnInit {
   }
 
   protected onSaveSwissMatch(event: SwissMatchSaveEvent): void {
-    const detail = this.tournament();
-    if (!detail) {
+    const info = this.summary();
+    if (!info) {
       return;
     }
 
     this.errorMessage.set(null);
     this.statusMessage.set(`Saved match #${event.matchId} result.`);
     this.tournamentService.saveMatchResult({
-      tournamentId: detail.id,
+      tournamentId: info.id,
       matchId: event.matchId,
       player1Points: event.player1Points,
       player2Points: event.player2Points,

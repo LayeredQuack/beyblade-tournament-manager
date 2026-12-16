@@ -2,7 +2,7 @@ import { Component, computed, input, output } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
-import { ActiveTournamentSummary } from '../../model/active-tournament-summary.model';
+import { TournamentSummary } from '../../generated/socket-message';
 
 @Component({
   selector: 'app-active-tournament-selector',
@@ -12,7 +12,7 @@ import { ActiveTournamentSummary } from '../../model/active-tournament-summary.m
   styleUrl: './active-tournament-selector.component.less'
 })
 export class ActiveTournamentSelectorComponent {
-  readonly tournaments = input.required<ActiveTournamentSummary[]>();
+  readonly tournaments = input.required<TournamentSummary[]>();
   readonly selectedTournamentId = input<number | null>(null);
   readonly showOpenBracket = input<boolean>(true);
   readonly emptyHint = input<string>('Create a tournament below to activate it.');

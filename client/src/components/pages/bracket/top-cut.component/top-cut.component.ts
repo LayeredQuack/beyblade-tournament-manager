@@ -11,9 +11,9 @@ import {
 import { CommonModule, NgTemplateOutlet } from '@angular/common';
 import { NgbTooltipModule } from '@ng-bootstrap/ng-bootstrap';
 import {
-  TournamentMatchItem,
-  TournamentStandingEntry,
-} from '../../../../model/tournament-detail.model';
+  TournamentMatch,
+  TournamentStanding,
+} from '../../../../generated/socket-message';
 import { TournamentService } from '../../../../services/tournament-service';
 import {
   applyMatchResult,
@@ -56,8 +56,8 @@ type ViewMode = 'bracket' | 'table';
 export class TopCutComponent {
   private readonly tournamentService = inject(TournamentService);
 
-  readonly matches = input.required<TournamentMatchItem[]>();
-  readonly standings = input<TournamentStandingEntry[]>([]);
+  readonly matches = input.required<TournamentMatch[]>();
+  readonly standings = input<TournamentStanding[]>([]);
   readonly topCutSize = input<number>(0);
   readonly includeThirdPlaceMatch = input<boolean>(false);
 
@@ -213,7 +213,7 @@ export class TopCutComponent {
     nextState: BracketState,
   ): void {
     const tournamentId =
-      this.tournamentService.currentTournament()?.id ??
+      this.tournamentService.currentTournament()?.tournament.id ??
       this.tournamentService.selectedTournamentId();
 
     const numericMatchId = Number(match.id.replace(/\D+/g, ''));

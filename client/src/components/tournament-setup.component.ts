@@ -1,60 +1,47 @@
-import { Component, computed, signal } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { StartTournamentPayload } from '../model/start-tournament-payload.model';
-import { TournamentPlayerDraft } from '../model/tournament-player-draft.model';
+import {
+  SocketEnvelope,
+  SocketMessageTypes,
+  StartTournamentRequestPayload,
+  TournamentSetupPlayer,
+} from '../generated/socket-message';
+import { TournamentService } from '../services/tournament-service';
 
 @Component({
   selector: 'app-tournament-setup',
   standalone: true,
   imports: [CommonModule, FormsModule],
-  templateUrl: './tournament-setup.component.html'
+  templateUrl: './tournament-setup.component.html',
 })
 export class TournamentSetupComponent {
-  tournamentName = signal('Weekly Beyblade X');
-  swissRounds = signal(4);
-  topCutSize = signal(8);
+  private readonly tournamentService = inject(TournamentService);
 
-  newUsername = signal('');
-  newDisplayName = signal('');
-  players = signal<TournamentPlayerDraft[]>([]);
-  errorMessage = signal<string | null>(null);
+  readonly tournamentName = signal('Weekly Beyblade X');
+  readonly swissRounds = signal(4);
+  readonly topCutSize = signal(8);
 
-  private socket: WebSocket | null = null;
-  readonly isConnected = signal(false);
+  readonly newUsername = signal('');
+  readonly newDisplayName = signal('');
+  readonly players = signal<TournamentSetupPlayer[]>([]);
+  readonly errorMessage = signal<string | null>(null);
+
+  readonly isConnected = computed(
+    () => this.tournamentService.connectionStatus() === 'connected'
+  );
 
   readonly canStart = computed(
     () =>
       this.isConnected() &&
       this.tournamentName().trim().length > 0 &&
-      this.swissRounds() >= 1 &&
-      this.topCutSize() >= 2 &&
+      Number(this.swissRounds()) >= 1 &&
+      Number(this.topCutSize()) >= 2 &&
       this.players().length >= 2
   );
 
   constructor() {
-    this.connectSocket();
-  }
-
-  connectSocket(): void {
-    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const wsUrl = `${protocol}//${window.location.host}/ws`;
-
-    this.socket = new WebSocket(wsUrl);
-
-    this.socket.onopen = () => {
-      this.isConnected.set(true);
-      this.errorMessage.set(null);
-    };
-
-    this.socket.onclose = () => {
-      this.isConnected.set(false);
-    };
-
-    this.socket.onerror = () => {
-      this.isConnected.set(false);
-      this.errorMessage.set('WebSocket connection error.');
-    };
+    this.tournamentService.connect();
   }
 
   addPlayer(): void {
@@ -76,7 +63,7 @@ export class TournamentSetupComponent {
 
     this.players.update((list) => [
       ...list,
-      { username: cleanUsername, displayName: cleanDisplay }
+      { username: cleanUsername, displayName: cleanDisplay },
     ]);
 
     this.newUsername.set('');
@@ -89,22 +76,32 @@ export class TournamentSetupComponent {
   }
 
   startTournament(): void {
-    if (!this.canStart() || !this.socket || this.socket.readyState !== WebSocket.OPEN) {
+    if (!this.canStart()) {
       this.errorMessage.set('Enter at least 2 players and ensure the socket is connected.');
       return;
     }
 
-    const payload: StartTournamentPayload = {
-      type: 'start-tournament',
-      tournamentName: this.tournamentName().trim(),
-      swissRounds: Number(this.swissRounds()),
+    const payload: StartTournamentRequestPayload = {
+      name: this.tournamentName().trim(),
+      swissRoundsTotal: Number(this.swissRounds()),
       topCutSize: Number(this.topCutSize()),
       players: this.players(),
-      // TODO: Should this not always be false?
-      includeThirdPlaceMatch: false
     };
 
-    this.socket.send(JSON.stringify(payload));
+    const envelope: SocketEnvelope<StartTournamentRequestPayload> = {
+      type: SocketMessageTypes.startTournament,
+      requestId: null,
+      payload,
+    };
+
+    this.tournamentService.startTournament({
+      name: payload.name,
+      swissRoundsTotal: payload.swissRoundsTotal,
+      topCutSize: payload.topCutSize,
+      players: payload.players,
+    });
+
+    void envelope;
     this.errorMessage.set(null);
   }
 }

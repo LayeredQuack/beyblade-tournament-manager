@@ -1,12 +1,12 @@
 import { Component, computed, input, output } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { SwissMatchSaveEvent, SwissRowComponent } from '../swiss-row.component/swiss-row.component';
-import { TournamentMatchItem } from '../../../../../model/tournament-detail.model';
+import { TournamentMatch } from '../../../../../generated/socket-message';
 
 export interface SwissRoundGroup {
   roundNumber: number;
   isComplete: boolean;
-  matches: TournamentMatchItem[];
+  matches: TournamentMatch[];
 }
 
 @Component({
@@ -17,7 +17,7 @@ export interface SwissRoundGroup {
   styleUrl: './swiss-display.component.less'
 })
 export class SwissDisplayComponent {
-  readonly matches = input.required<TournamentMatchItem[]>();
+  readonly matches = input.required<TournamentMatch[]>();
   readonly swissRoundsTotal = input<number>(0);
 
   readonly saveMatch = output<SwissMatchSaveEvent>();
@@ -28,7 +28,7 @@ export class SwissDisplayComponent {
       .filter((m) => m.stage.toLowerCase() === 'swiss')
       .sort((a, b) => a.roundNumber - b.roundNumber || a.bracketSlot - b.bracketSlot);
 
-    const byRound = new Map<number, TournamentMatchItem[]>();
+    const byRound = new Map<number, TournamentMatch[]>();
     for (const match of swissMatches) {
       const list = byRound.get(match.roundNumber) ?? [];
       list.push(match);

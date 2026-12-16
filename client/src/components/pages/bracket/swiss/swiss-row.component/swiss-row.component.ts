@@ -1,7 +1,7 @@
 import { Component, computed, effect, input, output, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { TournamentMatchItem } from '../../../../../model/tournament-detail.model';
+import { TournamentMatch } from '../../../../../generated/socket-message';
 
 export interface SwissMatchSaveEvent {
   matchId: number;
@@ -18,7 +18,7 @@ export interface SwissMatchSaveEvent {
   styleUrl: './swiss-row.component.less'
 })
 export class SwissRowComponent {
-  readonly match = input.required<TournamentMatchItem>();
+  readonly match = input.required<TournamentMatch>();
   readonly saveMatch = output<SwissMatchSaveEvent>();
   readonly cancelEdit = output<number>();
 
@@ -27,16 +27,33 @@ export class SwissRowComponent {
   protected readonly draftP2Points = signal(0);
   protected readonly draftWinnerEntryId = signal<number | null>(null);
 
+  protected readonly player1EntryId = computed(() => this.match().player1.entryId);
+
+  protected readonly player1Name = computed(
+    () => this.match().player1.displayName || this.match().player1.username
+  );
+
+  protected readonly player2EntryId = computed(() => this.match().player2?.entryId ?? null);
+
+  protected readonly player2Name = computed(() => {
+    const p2 = this.match().player2;
+    if (!p2) {
+      return 'BYE';
+    }
+    return p2.displayName || p2.username;
+  });
+
   protected readonly winnerLabel = computed(() => {
     const m = this.match();
     if (!m.isCompleted && m.winnerEntryId === null) {
       return 'Pending';
     }
-    if (m.winnerEntryId === m.player1EntryId) {
-      return m.player1Name;
+    if (m.winnerEntryId === this.player1EntryId()) {
+      return this.player1Name();
     }
-    if (m.player2EntryId !== null && m.winnerEntryId === m.player2EntryId) {
-      return m.player2Name;
+    const p2Id = this.player2EntryId();
+    if (p2Id !== null && m.winnerEntryId === p2Id) {
+      return this.player2Name();
     }
     return 'Draw';
   });
@@ -76,9 +93,9 @@ export class SwissRowComponent {
     this.isEditing.set(false);
   }
 
-  private resetDraftFromMatch(m: TournamentMatchItem): void {
-    this.draftP1Points.set(m.player1Points);
-    this.draftP2Points.set(m.player2Points);
+  private resetDraftFromMatch(m: TournamentMatch): void {
+    this.draftP1Points.set(m.player1Points ?? 0);
+    this.draftP2Points.set(m.player2Points ?? 0);
     this.draftWinnerEntryId.set(m.winnerEntryId);
   }
 }

@@ -1,18 +1,18 @@
 <!-- BLADER 1 -->
 <td
-  [class.fw-bold]="match().winnerEntryId === match().player1EntryId"
-  [class.text-info]="match().winnerEntryId === match().player1EntryId"
+  [class.fw-bold]="match().winnerEntryId === player1EntryId()"
+  [class.text-info]="match().winnerEntryId === player1EntryId()"
 >
-  {{ match().player1Name }}
+  {{ player1Name() }}
 </td>
 
 <!-- BLADER 2 -->
 <td
-  [class.fw-bold]="match().player2EntryId !== null && match().winnerEntryId === match().player2EntryId"
-  [class.text-info]="match().player2EntryId !== null && match().winnerEntryId === match().player2EntryId"
-  [class.text-secondary]="match().player2EntryId === null"
+  [class.fw-bold]="player2EntryId() !== null && match().winnerEntryId === player2EntryId()"
+  [class.text-info]="player2EntryId() !== null && match().winnerEntryId === player2EntryId()"
+  [class.text-secondary]="player2EntryId() === null"
 >
-  {{ match().player2Name }}
+  {{ player2Name() }}
 </td>
 
 <!-- SCORE -->
@@ -35,13 +35,13 @@
         class="form-control form-control-sm arena-input text-center"
         style="width: 4.5rem;"
         aria-label="Blader 2 score"
-        [disabled]="match().player2EntryId === null"
+        [disabled]="player2EntryId() === null"
         [ngModel]="draftP2Points()"
         (ngModelChange)="draftP2Points.set(+$event)"
       />
     </div>
   } @else {
-    <span>{{ match().player1Points }} - {{ match().player2Points }}</span>
+    <span>{{ match().player1Points ?? 0 }} - {{ match().player2Points ?? 0 }}</span>
   }
 </td>
 
@@ -55,9 +55,9 @@
       (ngModelChange)="draftWinnerEntryId.set($event === '' ? null : +$event)"
     >
       <option value="">-- Select Winner --</option>
-      <option [value]="match().player1EntryId">{{ match().player1Name }}</option>
-      @if (match().player2EntryId !== null) {
-        <option [value]="match().player2EntryId">{{ match().player2Name }}</option>
+      <option [value]="player1EntryId()">{{ player1Name() }}</option>
+      @if (player2EntryId() !== null) {
+        <option [value]="player2EntryId()">{{ player2Name() }}</option>
       }
     </select>
   } @else {

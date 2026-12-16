@@ -1,16 +1,15 @@
-import { TournamentMatchItem } from '../../../../model/tournament-detail.model';
-import { TournamentStandingEntry } from '../../../../model/tournament-detail.model';
+import { TournamentMatch, TournamentStanding } from '../../../../generated/socket-message';
 import { BracketPlayer } from './bracket.util';
 
 export function toBracketPlayerFromStanding(
-  entry: TournamentStandingEntry,
+  entry: TournamentStanding,
   seed: number
 ): BracketPlayer {
   return {
-    id: String(entry.entryId),
-    entryId: entry.entryId,
-    displayName: entry.displayName || entry.username,
-    profilePicture: null,
+    id: String(entry.player.entryId),
+    entryId: entry.player.entryId,
+    displayName: entry.player.displayName || entry.player.username,
+    profilePicture: entry.player.profilePictureUrl ?? null,
     seed,
     rank: seed,
     raw: entry,
@@ -18,22 +17,35 @@ export function toBracketPlayerFromStanding(
 }
 
 export function extractPlayers(
-  matches: TournamentMatchItem[],
-  standings: TournamentStandingEntry[] = []
+  matches: TournamentMatch[],
+  standings: TournamentStanding[] = []
 ): BracketPlayer[] {
-  const standingByEntryId = new Map<number, TournamentStandingEntry>();
+  const standingByEntryId = new Map<number, TournamentStanding>();
   for (const s of standings) {
-    standingByEntryId.set(s.entryId, s);
+    standingByEntryId.set(s.player.entryId, s);
   }
 
   const seen = new Map<number, BracketPlayer>();
 
   for (const match of matches ?? []) {
-    const candidates: Array<{ entryId: number | null; name: string }> = [
-      { entryId: match.player1EntryId, name: match.player1Name },
+    const candidates: Array<{
+      entryId: number | null;
+      name: string;
+      profilePictureUrl: string | null;
+    }> = [
+      {
+        entryId: match.player1.entryId,
+        name: match.player1.displayName || match.player1.username,
+        profilePictureUrl: match.player1.profilePictureUrl ?? null,
+      },
     ];
-    if (match.player2EntryId !== null) {
-      candidates.push({ entryId: match.player2EntryId, name: match.player2Name });
+
+    if (match.player2 !== null) {
+      candidates.push({
+        entryId: match.player2.entryId,
+        name: match.player2.displayName || match.player2.username,
+        profilePictureUrl: match.player2.profilePictureUrl ?? null,
+      });
     }
 
     for (const item of candidates) {
@@ -45,10 +57,15 @@ export function extractPlayers(
       seen.set(item.entryId, {
         id: String(item.entryId),
         entryId: item.entryId,
-        displayName: standing?.displayName || standing?.username || item.name || `Blader ${nextSeed}`,
-        profilePicture: null,
-        seed: standing?.seed ?? nextSeed,
-        rank: standing?.seed ?? nextSeed,
+        displayName:
+          standing?.player.displayName ||
+          standing?.player.username ||
+          item.name ||
+          `Blader ${nextSeed}`,
+        profilePicture:
+          standing?.player.profilePictureUrl ?? item.profilePictureUrl ?? null,
+        seed: standing?.player.seed ?? nextSeed,
+        rank: standing?.rank ?? standing?.player.seed ?? nextSeed,
         raw: standing ?? match,
       });
     }

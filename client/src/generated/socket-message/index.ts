@@ -152,6 +152,12 @@ export interface RecordMatchResultRequestPayload {
   matchId: number;
   player1Points: number;
   player2Points: number;
+  player1ThreePointFinishes: number;
+  player1TwoPointFinishes: number;
+  player1OnePointFinishes: number;
+  player2ThreePointFinishes: number;
+  player2TwoPointFinishes: number;
+  player2OnePointFinishes: number;
 }
 
 export interface GetNextMatchRequestPayload {
@@ -236,6 +242,9 @@ export interface TournamentStanding {
   pointsGiven: number;
   pointsReceived: number;
   pointDifferential: number;
+  threePointFinishes: number;
+  twoPointFinishes: number;
+  onePointFinishes: number;
 }
 
 export interface TournamentMatch {

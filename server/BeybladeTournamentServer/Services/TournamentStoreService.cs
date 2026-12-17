@@ -125,13 +125,19 @@ public sealed class TournamentStoreService
                 te.losses,
                 te.byes,
                 te.points_given,
-                te.points_received
+                te.points_received,
+                te.three_point_finishes,
+                te.two_point_finishes,
+                te.one_point_finishes
             FROM tournament_entries te
             JOIN players p ON te.player_id = p.id
             WHERE te.tournament_id = @tournamentId
             ORDER BY
                 CASE WHEN te.is_eliminated = 0 THEN 0 ELSE 1 END,
                 te.wins DESC,
+                te.three_point_finishes DESC,
+                te.two_point_finishes DESC,
+                te.one_point_finishes DESC,
                 (te.points_given - te.points_received) DESC,
                 te.points_given DESC,
                 te.seed ASC;
@@ -161,6 +167,9 @@ public sealed class TournamentStoreService
                 var byes = reader2.GetInt32(8);
                 var pointsGiven = reader2.GetInt32(9);
                 var pointsReceived = reader2.GetInt32(10);
+                var threePointFinishes = reader2.GetInt32(11);
+                var twoPointFinishes = reader2.GetInt32(12);
+                var onePointFinishes = reader2.GetInt32(13);
 
                 var player = new TournamentPlayer(
                     EntryId: entryId,
@@ -183,7 +192,10 @@ public sealed class TournamentStoreService
                     Byes: byes,
                     PointsGiven: pointsGiven,
                     PointsReceived: pointsReceived,
-                    PointDifferential: pointsGiven - pointsReceived
+                    PointDifferential: pointsGiven - pointsReceived,
+                    ThreePointFinishes: threePointFinishes,
+                    TwoPointFinishes: twoPointFinishes,
+                    OnePointFinishes: onePointFinishes
                 ));
             }
         }
@@ -531,6 +543,38 @@ public sealed class TournamentStoreService
             throw new ArgumentException("Match points cannot be tied.");
         }
 
+        if (request.Player1ThreePointFinishes < 0 ||
+            request.Player1TwoPointFinishes < 0 ||
+            request.Player1OnePointFinishes < 0 ||
+            request.Player2ThreePointFinishes < 0 ||
+            request.Player2TwoPointFinishes < 0 ||
+            request.Player2OnePointFinishes < 0)
+        {
+            throw new ArgumentException("Finish counts cannot be negative.");
+        }
+
+        var p1FinishTotal =
+            request.Player1ThreePointFinishes * 3 +
+            request.Player1TwoPointFinishes * 2 +
+            request.Player1OnePointFinishes;
+
+        if (p1FinishTotal > 0 && p1FinishTotal != request.Player1Points)
+        {
+            throw new ArgumentException(
+                $"Player 1 finish points ({p1FinishTotal}) do not match Player 1 points ({request.Player1Points}).");
+        }
+
+        var p2FinishTotal =
+            request.Player2ThreePointFinishes * 3 +
+            request.Player2TwoPointFinishes * 2 +
+            request.Player2OnePointFinishes;
+
+        if (p2FinishTotal > 0 && p2FinishTotal != request.Player2Points)
+        {
+            throw new ArgumentException(
+                $"Player 2 finish points ({p2FinishTotal}) do not match Player 2 points ({request.Player2Points}).");
+        }
+
         await using var connection = new SqliteConnection(_connectionString);
         await connection.OpenAsync(cancellationToken);
 
@@ -607,52 +651,64 @@ public sealed class TournamentStoreService
                 await updateMatchCmd.ExecuteNonQueryAsync(cancellationToken);
             }
 
-            await using (var updateWinnerCmd = new SqliteCommand(
+            var isKnockout = !string.Equals(stage, MatchStageValues.Swiss, StringComparison.OrdinalIgnoreCase);
+
+            await using (var updatePlayer1Cmd = new SqliteCommand(
                 """
                 UPDATE tournament_entries
-                SET wins = wins + 1,
-                    points_given = points_given + @pointsGiven,
-                    points_received = points_received + @pointsReceived
-                WHERE id = @entryId AND tournament_id = @tournamentId;
-                """,
-                connection,
-                tx))
-            {
-                updateWinnerCmd.Parameters.AddWithValue(
-                    "@pointsGiven",
-                    p1Won ? request.Player1Points : request.Player2Points);
-                updateWinnerCmd.Parameters.AddWithValue(
-                    "@pointsReceived",
-                    p1Won ? request.Player2Points : request.Player1Points);
-                updateWinnerCmd.Parameters.AddWithValue("@entryId", winnerEntryId);
-                updateWinnerCmd.Parameters.AddWithValue("@tournamentId", request.TournamentId);
-                await updateWinnerCmd.ExecuteNonQueryAsync(cancellationToken);
-            }
-
-            var isKnockout = !string.Equals(stage, "swiss", StringComparison.OrdinalIgnoreCase);
-
-            await using (var updateLoserCmd = new SqliteCommand(
-                """
-                UPDATE tournament_entries
-                SET losses = losses + 1,
+                SET wins = wins + @winDelta,
+                    losses = losses + @lossDelta,
                     points_given = points_given + @pointsGiven,
                     points_received = points_received + @pointsReceived,
+                    three_point_finishes = three_point_finishes + @threeFinishes,
+                    two_point_finishes = two_point_finishes + @twoFinishes,
+                    one_point_finishes = one_point_finishes + @oneFinishes,
                     is_eliminated = CASE WHEN @eliminate = 1 THEN 1 ELSE is_eliminated END
                 WHERE id = @entryId AND tournament_id = @tournamentId;
                 """,
                 connection,
                 tx))
             {
-                updateLoserCmd.Parameters.AddWithValue(
-                    "@pointsGiven",
-                    p1Won ? request.Player2Points : request.Player1Points);
-                updateLoserCmd.Parameters.AddWithValue(
-                    "@pointsReceived",
-                    p1Won ? request.Player1Points : request.Player2Points);
-                updateLoserCmd.Parameters.AddWithValue("@eliminate", isKnockout ? 1 : 0);
-                updateLoserCmd.Parameters.AddWithValue("@entryId", loserEntryId);
-                updateLoserCmd.Parameters.AddWithValue("@tournamentId", request.TournamentId);
-                await updateLoserCmd.ExecuteNonQueryAsync(cancellationToken);
+                updatePlayer1Cmd.Parameters.AddWithValue("@winDelta", p1Won ? 1 : 0);
+                updatePlayer1Cmd.Parameters.AddWithValue("@lossDelta", p1Won ? 0 : 1);
+                updatePlayer1Cmd.Parameters.AddWithValue("@pointsGiven", request.Player1Points);
+                updatePlayer1Cmd.Parameters.AddWithValue("@pointsReceived", request.Player2Points);
+                updatePlayer1Cmd.Parameters.AddWithValue("@threeFinishes", request.Player1ThreePointFinishes);
+                updatePlayer1Cmd.Parameters.AddWithValue("@twoFinishes", request.Player1TwoPointFinishes);
+                updatePlayer1Cmd.Parameters.AddWithValue("@oneFinishes", request.Player1OnePointFinishes);
+                updatePlayer1Cmd.Parameters.AddWithValue("@eliminate", !p1Won && isKnockout ? 1 : 0);
+                updatePlayer1Cmd.Parameters.AddWithValue("@entryId", player1EntryId);
+                updatePlayer1Cmd.Parameters.AddWithValue("@tournamentId", request.TournamentId);
+                await updatePlayer1Cmd.ExecuteNonQueryAsync(cancellationToken);
+            }
+
+            await using (var updatePlayer2Cmd = new SqliteCommand(
+                """
+                UPDATE tournament_entries
+                SET wins = wins + @winDelta,
+                    losses = losses + @lossDelta,
+                    points_given = points_given + @pointsGiven,
+                    points_received = points_received + @pointsReceived,
+                    three_point_finishes = three_point_finishes + @threeFinishes,
+                    two_point_finishes = two_point_finishes + @twoFinishes,
+                    one_point_finishes = one_point_finishes + @oneFinishes,
+                    is_eliminated = CASE WHEN @eliminate = 1 THEN 1 ELSE is_eliminated END
+                WHERE id = @entryId AND tournament_id = @tournamentId;
+                """,
+                connection,
+                tx))
+            {
+                updatePlayer2Cmd.Parameters.AddWithValue("@winDelta", p1Won ? 0 : 1);
+                updatePlayer2Cmd.Parameters.AddWithValue("@lossDelta", p1Won ? 1 : 0);
+                updatePlayer2Cmd.Parameters.AddWithValue("@pointsGiven", request.Player2Points);
+                updatePlayer2Cmd.Parameters.AddWithValue("@pointsReceived", request.Player1Points);
+                updatePlayer2Cmd.Parameters.AddWithValue("@threeFinishes", request.Player2ThreePointFinishes);
+                updatePlayer2Cmd.Parameters.AddWithValue("@twoFinishes", request.Player2TwoPointFinishes);
+                updatePlayer2Cmd.Parameters.AddWithValue("@oneFinishes", request.Player2OnePointFinishes);
+                updatePlayer2Cmd.Parameters.AddWithValue("@eliminate", p1Won && isKnockout ? 1 : 0);
+                updatePlayer2Cmd.Parameters.AddWithValue("@entryId", p2Id);
+                updatePlayer2Cmd.Parameters.AddWithValue("@tournamentId", request.TournamentId);
+                await updatePlayer2Cmd.ExecuteNonQueryAsync(cancellationToken);
             }
 
             await tx.CommitAsync(cancellationToken);

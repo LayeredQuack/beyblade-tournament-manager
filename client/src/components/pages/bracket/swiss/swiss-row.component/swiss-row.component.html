@@ -3,7 +3,37 @@
   [class.fw-bold]="match().winnerEntryId === player1EntryId()"
   [class.text-info]="match().winnerEntryId === player1EntryId()"
 >
-  {{ player1Name() }}
+  <div class="d-flex flex-wrap align-items-center gap-1">
+    <span>{{ player1Name() }}</span>
+    @if (isEditing()) {
+      <div class="d-inline-flex gap-1 ms-1" aria-label="Blader 1 finish actions">
+        <button
+          type="button"
+          class="btn btn-success btn-sm py-0 px-1 fw-semibold"
+          title="Xtreme Finish (+3)"
+          (click)="addFinish(1, 3)"
+        >+3</button>
+        <button
+          type="button"
+          class="btn btn-primary btn-sm py-0 px-1 fw-semibold"
+          title="Over / Burst Finish (+2)"
+          (click)="addFinish(1, 2)"
+        >+2</button>
+        <button
+          type="button"
+          class="btn btn-orange btn-sm py-0 px-1 fw-semibold"
+          title="Spin Finish (+1)"
+          (click)="addFinish(1, 1)"
+        >+1</button>
+        <button
+          type="button"
+          class="btn btn-outline-secondary btn-sm py-0 px-1"
+          title="Reset Blader 1 finishes & score"
+          (click)="resetPlayerFinishes(1)"
+        >↺</button>
+      </div>
+    }
+  </div>
 </td>
 
 <!-- BLADER 2 -->
@@ -12,7 +42,37 @@
   [class.text-info]="player2EntryId() !== null && match().winnerEntryId === player2EntryId()"
   [class.text-secondary]="player2EntryId() === null"
 >
-  {{ player2Name() }}
+  <div class="d-flex flex-wrap align-items-center gap-1">
+    <span>{{ player2Name() }}</span>
+    @if (isEditing() && player2EntryId() !== null) {
+      <div class="d-inline-flex gap-1 ms-1" aria-label="Blader 2 finish actions">
+        <button
+          type="button"
+          class="btn btn-success btn-sm py-0 px-1 fw-semibold"
+          title="Xtreme Finish (+3)"
+          (click)="addFinish(2, 3)"
+        >+3</button>
+        <button
+          type="button"
+          class="btn btn-primary btn-sm py-0 px-1 fw-semibold"
+          title="Over / Burst Finish (+2)"
+          (click)="addFinish(2, 2)"
+        >+2</button>
+        <button
+          type="button"
+          class="btn btn-orange btn-sm py-0 px-1 fw-semibold"
+          title="Spin Finish (+1)"
+          (click)="addFinish(2, 1)"
+        >+1</button>
+        <button
+          type="button"
+          class="btn btn-outline-secondary btn-sm py-0 px-1"
+          title="Reset Blader 2 finishes & score"
+          (click)="resetPlayerFinishes(2)"
+        >↺</button>
+      </div>
+    }
+  </div>
 </td>
 
 <!-- SCORE -->

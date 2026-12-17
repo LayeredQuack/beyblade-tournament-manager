@@ -1,1 +1,62 @@
-/* You can add global styles to this file, and also import other style files */
+@import "tokens";
+
+html,
+body {
+  background-color: @arena-bg;
+  color: @arena-text;
+}
+
+.arena-card {
+  background-color: @arena-surface;
+  border: 1px solid @arena-border;
+  border-radius: 0.75rem;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+}
+
+.arena-input {
+  background-color: @arena-input-bg;
+  color: @arena-text-bright;
+  border-color: @arena-input-border;
+
+  &::placeholder {
+    color: @arena-placeholder;
+  }
+
+  &:focus {
+    background-color: @arena-input-bg;
+    color: @arena-text-bright;
+    border-color: @arena-accent;
+    box-shadow: 0 0 0 0.2rem fade(@arena-accent, 20%);
+  }
+}
+
+.arena-check {
+  background-color: @arena-input-bg;
+  border-color: @arena-input-border;
+
+  &:checked {
+    background-color: @arena-accent;
+    border-color: @arena-accent;
+  }
+}
+
+.arena-table-header th,
+.table th {
+  font-size: 0.85rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: @arena-muted;
+}
+
+.btn-orange {
+  background-color: @arena-orange;
+  border-color: @arena-orange;
+  color: #111;
+
+  &:hover,
+  &:focus {
+    background-color: darken(@arena-orange, 6%);
+    border-color: darken(@arena-orange, 9%);
+    color: #111;
+  }
+}

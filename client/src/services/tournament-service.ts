@@ -37,6 +37,12 @@ export interface SaveMatchResultInput {
   matchId: number;
   player1Points: number;
   player2Points: number;
+  player1ThreePointFinishes?: number;
+  player1TwoPointFinishes?: number;
+  player1OnePointFinishes?: number;
+  player2ThreePointFinishes?: number;
+  player2TwoPointFinishes?: number;
+  player2OnePointFinishes?: number;
   winnerEntryId?: number | null;
 }
 
@@ -143,6 +149,12 @@ export class TournamentService {
       matchId: result.matchId,
       player1Points: Math.max(0, Number(result.player1Points)),
       player2Points: Math.max(0, Number(result.player2Points)),
+      player1ThreePointFinishes: Math.max(0, Number(result.player1ThreePointFinishes ?? 0)),
+      player1TwoPointFinishes: Math.max(0, Number(result.player1TwoPointFinishes ?? 0)),
+      player1OnePointFinishes: Math.max(0, Number(result.player1OnePointFinishes ?? 0)),
+      player2ThreePointFinishes: Math.max(0, Number(result.player2ThreePointFinishes ?? 0)),
+      player2TwoPointFinishes: Math.max(0, Number(result.player2TwoPointFinishes ?? 0)),
+      player2OnePointFinishes: Math.max(0, Number(result.player2OnePointFinishes ?? 0)),
     };
 
     this.sendEnvelope(SocketMessageTypes.recordMatchResult, payload);

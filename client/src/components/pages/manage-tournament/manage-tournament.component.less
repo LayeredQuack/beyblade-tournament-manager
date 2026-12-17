@@ -1,49 +1,9 @@
-@input-bg: #090d16;
-@input-border: rgba(148, 163, 184, 0.28);
-@input-text: #f8fafc;
-@input-placeholder: #64748b;
-@accent-cyan: #38bdf8;
+@import "tokens";
 
 :host {
   display: block;
 
   .card {
     border-radius: 0.65rem;
-  }
-
-  .arena-input {
-    background-color: @input-bg;
-    color: @input-text;
-    border-color: @input-border;
-
-    &::placeholder {
-      color: @input-placeholder;
-    }
-
-    &:focus {
-      background-color: @input-bg;
-      color: @input-text;
-      border-color: @accent-cyan;
-      box-shadow: 0 0 0 0.2rem fade(@accent-cyan, 20%);
-    }
-  }
-
-  .arena-check {
-    background-color: @input-bg;
-    border-color: @input-border;
-
-    &:checked {
-      background-color: @accent-cyan;
-      border-color: @accent-cyan;
-    }
-  }
-
-  .table {
-    th {
-      font-size: 0.85rem;
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
-      color: #94a3b8;
-    }
   }
 }

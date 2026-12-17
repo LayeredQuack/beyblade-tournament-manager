@@ -77,15 +77,20 @@ public sealed record GetTournamentRequestPayload(
 /// <summary>
 /// Payload for: record-match-result
 ///
-/// The server determines the winner from the two submitted point values.
-/// The client does not submit winnerEntryId, isCompleted, standings,
-/// player records, or tournament status.
+/// The server determines the winner from the two submitted point values
+/// and records 3/2/1 point finish counts for standings and tie-breaking.
 /// </summary>
 public sealed record RecordMatchResultRequestPayload(
     long TournamentId,
     long MatchId,
     int Player1Points,
-    int Player2Points);
+    int Player2Points,
+    int Player1ThreePointFinishes = 0,
+    int Player1TwoPointFinishes = 0,
+    int Player1OnePointFinishes = 0,
+    int Player2ThreePointFinishes = 0,
+    int Player2TwoPointFinishes = 0,
+    int Player2OnePointFinishes = 0);
 
 /// <summary>
 /// Payload for: get-next-match

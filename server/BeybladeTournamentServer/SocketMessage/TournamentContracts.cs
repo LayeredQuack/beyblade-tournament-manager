@@ -45,7 +45,10 @@ public sealed record TournamentStanding(
     int Byes,
     int PointsGiven,
     int PointsReceived,
-    int PointDifferential);
+    int PointDifferential,
+    int ThreePointFinishes = 0,
+    int TwoPointFinishes = 0,
+    int OnePointFinishes = 0);
 
 /// <summary>
 /// One Swiss or top-cut match.

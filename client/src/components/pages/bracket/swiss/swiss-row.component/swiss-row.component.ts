@@ -7,6 +7,12 @@ export interface SwissMatchSaveEvent {
   matchId: number;
   player1Points: number;
   player2Points: number;
+  player1ThreePointFinishes: number;
+  player1TwoPointFinishes: number;
+  player1OnePointFinishes: number;
+  player2ThreePointFinishes: number;
+  player2TwoPointFinishes: number;
+  player2OnePointFinishes: number;
   winnerEntryId: number | null;
 }
 
@@ -25,6 +31,12 @@ export class SwissRowComponent {
   protected readonly isEditing = signal(false);
   protected readonly draftP1Points = signal(0);
   protected readonly draftP2Points = signal(0);
+  protected readonly draftP1ThreeFinishes = signal(0);
+  protected readonly draftP1TwoFinishes = signal(0);
+  protected readonly draftP1OneFinishes = signal(0);
+  protected readonly draftP2ThreeFinishes = signal(0);
+  protected readonly draftP2TwoFinishes = signal(0);
+  protected readonly draftP2OneFinishes = signal(0);
   protected readonly draftWinnerEntryId = signal<number | null>(null);
 
   protected readonly player1EntryId = computed(() => this.match().player1.entryId);
@@ -72,6 +84,55 @@ export class SwissRowComponent {
     this.isEditing.set(true);
   }
 
+  protected addFinish(player: 1 | 2, points: 3 | 2 | 1): void {
+    if (player === 2 && this.player2EntryId() === null) {
+      return;
+    }
+
+    if (player === 1) {
+      this.draftP1Points.update((current) => Math.max(0, Number(current)) + points);
+      if (points === 3) {
+        this.draftP1ThreeFinishes.update((count) => count + 1);
+      } else if (points === 2) {
+        this.draftP1TwoFinishes.update((count) => count + 1);
+      } else {
+        this.draftP1OneFinishes.update((count) => count + 1);
+      }
+    } else {
+      this.draftP2Points.update((current) => Math.max(0, Number(current)) + points);
+      if (points === 3) {
+        this.draftP2ThreeFinishes.update((count) => count + 1);
+      } else if (points === 2) {
+        this.draftP2TwoFinishes.update((count) => count + 1);
+      } else {
+        this.draftP2OneFinishes.update((count) => count + 1);
+      }
+    }
+
+    const p1 = Number(this.draftP1Points());
+    const p2 = Number(this.draftP2Points());
+    const p2Id = this.player2EntryId();
+    if (p1 > p2) {
+      this.draftWinnerEntryId.set(this.player1EntryId());
+    } else if (p2 > p1 && p2Id !== null) {
+      this.draftWinnerEntryId.set(p2Id);
+    }
+  }
+
+  protected resetPlayerFinishes(player: 1 | 2): void {
+    if (player === 1) {
+      this.draftP1ThreeFinishes.set(0);
+      this.draftP1TwoFinishes.set(0);
+      this.draftP1OneFinishes.set(0);
+      this.draftP1Points.set(0);
+    } else {
+      this.draftP2ThreeFinishes.set(0);
+      this.draftP2TwoFinishes.set(0);
+      this.draftP2OneFinishes.set(0);
+      this.draftP2Points.set(0);
+    }
+  }
+
   protected onCancel(): void {
     this.resetDraftFromMatch(this.match());
     this.isEditing.set(false);
@@ -88,6 +149,12 @@ export class SwissRowComponent {
       matchId: m.id,
       player1Points: p1,
       player2Points: p2,
+      player1ThreePointFinishes: Math.max(0, Number(this.draftP1ThreeFinishes())),
+      player1TwoPointFinishes: Math.max(0, Number(this.draftP1TwoFinishes())),
+      player1OnePointFinishes: Math.max(0, Number(this.draftP1OneFinishes())),
+      player2ThreePointFinishes: Math.max(0, Number(this.draftP2ThreeFinishes())),
+      player2TwoPointFinishes: Math.max(0, Number(this.draftP2TwoFinishes())),
+      player2OnePointFinishes: Math.max(0, Number(this.draftP2OneFinishes())),
       winnerEntryId: winner
     });
     this.isEditing.set(false);
@@ -96,6 +163,12 @@ export class SwissRowComponent {
   private resetDraftFromMatch(m: TournamentMatch): void {
     this.draftP1Points.set(m.player1Points ?? 0);
     this.draftP2Points.set(m.player2Points ?? 0);
+    this.draftP1ThreeFinishes.set(0);
+    this.draftP1TwoFinishes.set(0);
+    this.draftP1OneFinishes.set(0);
+    this.draftP2ThreeFinishes.set(0);
+    this.draftP2TwoFinishes.set(0);
+    this.draftP2OneFinishes.set(0);
     this.draftWinnerEntryId.set(m.winnerEntryId);
   }
 }

@@ -48,6 +48,9 @@ public class DatabaseInitializer
                 byes INTEGER NOT NULL DEFAULT 0,
                 points_given INTEGER NOT NULL DEFAULT 0,
                 points_received INTEGER NOT NULL DEFAULT 0,
+                three_point_finishes INTEGER NOT NULL DEFAULT 0,
+                two_point_finishes INTEGER NOT NULL DEFAULT 0,
+                one_point_finishes INTEGER NOT NULL DEFAULT 0,
                 is_eliminated INTEGER NOT NULL DEFAULT 0,
                 UNIQUE (tournament_id, player_id),
                 FOREIGN KEY (tournament_id) REFERENCES tournaments(id) ON DELETE CASCADE,
@@ -83,6 +86,7 @@ public class DatabaseInitializer
         }
 
         await EnsureIncludeThirdPlaceMatchColumnAsync(connection, cancellationToken);
+        await EnsureFinishCountColumnsAsync(connection, cancellationToken);
 
         _logger.LogInformation("SQLite tournament database initialized successfully.");
     }
@@ -111,6 +115,39 @@ public class DatabaseInitializer
                 "ALTER TABLE tournaments ADD COLUMN include_third_place_match INTEGER NOT NULL DEFAULT 0;",
                 connection);
             await alterCmd.ExecuteNonQueryAsync(cancellationToken);
+        }
+    }
+
+    private static async Task EnsureFinishCountColumnsAsync(
+        SqliteConnection connection,
+        CancellationToken cancellationToken)
+    {
+        var existingColumns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        await using (var infoCmd = new SqliteCommand("PRAGMA table_info(tournament_entries);", connection))
+        await using (var reader = await infoCmd.ExecuteReaderAsync(cancellationToken))
+        {
+            while (await reader.ReadAsync(cancellationToken))
+            {
+                existingColumns.Add(reader.GetString(reader.GetOrdinal("name")));
+            }
+        }
+
+        string[] requiredColumns =
+        [
+            "three_point_finishes",
+            "two_point_finishes",
+            "one_point_finishes"
+        ];
+
+        foreach (var column in requiredColumns)
+        {
+            if (!existingColumns.Contains(column))
+            {
+                var alterSql = $"ALTER TABLE tournament_entries ADD COLUMN {column} INTEGER NOT NULL DEFAULT 0;";
+                await using var alterCmd = new SqliteCommand(alterSql, connection);
+                await alterCmd.ExecuteNonQueryAsync(cancellationToken);
+            }
         }
     }
 }

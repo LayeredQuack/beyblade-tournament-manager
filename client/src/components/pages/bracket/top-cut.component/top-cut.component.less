@@ -1,3 +1,5 @@
+@import "tokens";
+
 :host {
   display: block;
 }
@@ -42,7 +44,7 @@
   text-transform: uppercase;
   letter-spacing: 0.04em;
   font-size: 0.75rem;
-  color: var(--bs-secondary-color);
+  color: @arena-muted;
   margin-bottom: 0.75rem;
   padding-bottom: 0.35rem;
   border-bottom: 1px solid var(--bs-border-color);
@@ -91,7 +93,7 @@
   }
 
   &.final-match {
-    border-left-color: var(--bs-warning);
+    border-left-color: @arena-accent-warm;
   }
 
   &.locked {
@@ -187,7 +189,7 @@
 }
 
 .champion-card {
-  border: 2px solid var(--bs-warning);
+  border: 2px solid @arena-accent-warm;
   background: var(--bs-body-bg);
 }
 

@@ -507,6 +507,174 @@ public sealed class TournamentStoreService
         }
     }
 
+    public async Task<TournamentSnapshot> RecordMatchResultAsync(
+        RecordMatchResultRequestPayload request,
+        CancellationToken cancellationToken = default)
+    {
+        if (request.TournamentId <= 0)
+        {
+            throw new ArgumentException("Tournament ID must be a positive integer.");
+        }
+
+        if (request.MatchId <= 0)
+        {
+            throw new ArgumentException("Match ID must be a positive integer.");
+        }
+
+        if (request.Player1Points < 0 || request.Player2Points < 0)
+        {
+            throw new ArgumentException("Player points cannot be negative.");
+        }
+
+        if (request.Player1Points == request.Player2Points)
+        {
+            throw new ArgumentException("Match points cannot be tied.");
+        }
+
+        await using var connection = new SqliteConnection(_connectionString);
+        await connection.OpenAsync(cancellationToken);
+
+        await using (var pragmaCmd = new SqliteCommand("PRAGMA foreign_keys = ON;", connection))
+        {
+            await pragmaCmd.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await using var tx = (SqliteTransaction)await connection.BeginTransactionAsync(
+            IsolationLevel.ReadCommitted,
+            cancellationToken);
+
+        try
+        {
+            long player1EntryId;
+            long? player2EntryId;
+            string stage;
+
+            await using (var selectMatchCmd = new SqliteCommand(
+                """
+                SELECT player1_entry_id, player2_entry_id, stage
+                FROM matches
+                WHERE id = @matchId AND tournament_id = @tournamentId
+                LIMIT 1;
+                """,
+                connection,
+                tx))
+            {
+                selectMatchCmd.Parameters.AddWithValue("@matchId", request.MatchId);
+                selectMatchCmd.Parameters.AddWithValue("@tournamentId", request.TournamentId);
+
+                await using var reader = await selectMatchCmd.ExecuteReaderAsync(cancellationToken);
+                if (!await reader.ReadAsync(cancellationToken))
+                {
+                    throw new KeyNotFoundException(
+                        $"Match {request.MatchId} in tournament {request.TournamentId} not found.");
+                }
+
+                player1EntryId = reader.GetInt64(0);
+                player2EntryId = reader.IsDBNull(1) ? (long?)null : reader.GetInt64(1);
+                stage = reader.GetString(2);
+            }
+
+            if (!player2EntryId.HasValue)
+            {
+                throw new InvalidOperationException("Cannot record a score result for a BYE match.");
+            }
+
+            var p2Id = player2EntryId.Value;
+            var p1Won = request.Player1Points > request.Player2Points;
+            var winnerEntryId = p1Won ? player1EntryId : p2Id;
+            var loserEntryId = p1Won ? p2Id : player1EntryId;
+            var completedAt = DateTimeOffset.UtcNow.ToString("o");
+
+            await using (var updateMatchCmd = new SqliteCommand(
+                """
+                UPDATE matches
+                SET player1_points = @p1Points,
+                    player2_points = @p2Points,
+                    winner_entry_id = @winnerEntryId,
+                    is_completed = 1,
+                    completed_at = @completedAt
+                WHERE id = @matchId AND tournament_id = @tournamentId;
+                """,
+                connection,
+                tx))
+            {
+                updateMatchCmd.Parameters.AddWithValue("@p1Points", request.Player1Points);
+                updateMatchCmd.Parameters.AddWithValue("@p2Points", request.Player2Points);
+                updateMatchCmd.Parameters.AddWithValue("@winnerEntryId", winnerEntryId);
+                updateMatchCmd.Parameters.AddWithValue("@completedAt", completedAt);
+                updateMatchCmd.Parameters.AddWithValue("@matchId", request.MatchId);
+                updateMatchCmd.Parameters.AddWithValue("@tournamentId", request.TournamentId);
+                await updateMatchCmd.ExecuteNonQueryAsync(cancellationToken);
+            }
+
+            await using (var updateWinnerCmd = new SqliteCommand(
+                """
+                UPDATE tournament_entries
+                SET wins = wins + 1,
+                    points_given = points_given + @pointsGiven,
+                    points_received = points_received + @pointsReceived
+                WHERE id = @entryId AND tournament_id = @tournamentId;
+                """,
+                connection,
+                tx))
+            {
+                updateWinnerCmd.Parameters.AddWithValue(
+                    "@pointsGiven",
+                    p1Won ? request.Player1Points : request.Player2Points);
+                updateWinnerCmd.Parameters.AddWithValue(
+                    "@pointsReceived",
+                    p1Won ? request.Player2Points : request.Player1Points);
+                updateWinnerCmd.Parameters.AddWithValue("@entryId", winnerEntryId);
+                updateWinnerCmd.Parameters.AddWithValue("@tournamentId", request.TournamentId);
+                await updateWinnerCmd.ExecuteNonQueryAsync(cancellationToken);
+            }
+
+            var isKnockout = !string.Equals(stage, "swiss", StringComparison.OrdinalIgnoreCase);
+
+            await using (var updateLoserCmd = new SqliteCommand(
+                """
+                UPDATE tournament_entries
+                SET losses = losses + 1,
+                    points_given = points_given + @pointsGiven,
+                    points_received = points_received + @pointsReceived,
+                    is_eliminated = CASE WHEN @eliminate = 1 THEN 1 ELSE is_eliminated END
+                WHERE id = @entryId AND tournament_id = @tournamentId;
+                """,
+                connection,
+                tx))
+            {
+                updateLoserCmd.Parameters.AddWithValue(
+                    "@pointsGiven",
+                    p1Won ? request.Player2Points : request.Player1Points);
+                updateLoserCmd.Parameters.AddWithValue(
+                    "@pointsReceived",
+                    p1Won ? request.Player1Points : request.Player2Points);
+                updateLoserCmd.Parameters.AddWithValue("@eliminate", isKnockout ? 1 : 0);
+                updateLoserCmd.Parameters.AddWithValue("@entryId", loserEntryId);
+                updateLoserCmd.Parameters.AddWithValue("@tournamentId", request.TournamentId);
+                await updateLoserCmd.ExecuteNonQueryAsync(cancellationToken);
+            }
+
+            await tx.CommitAsync(cancellationToken);
+
+            _logger.LogInformation(
+                "Recorded match {MatchId} result for tournament {TournamentId}: {P1}-{P2}, winner entry {WinnerEntryId}.",
+                request.MatchId,
+                request.TournamentId,
+                request.Player1Points,
+                request.Player2Points,
+                winnerEntryId);
+        }
+        catch
+        {
+            await tx.RollbackAsync(cancellationToken);
+            throw;
+        }
+
+        var snapshot = await GetTournamentAsync(request.TournamentId, cancellationToken);
+        return snapshot ?? throw new KeyNotFoundException($"Tournament with ID {request.TournamentId} not found.");
+    }
+
     private IReadOnlyList<PlannedMatch> GenerateOpeningRound(
         IReadOnlyList<(long EntryId, int Seed)> seededEntries,
         TournamentStartMode startMode)

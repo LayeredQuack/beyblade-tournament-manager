@@ -36,7 +36,6 @@ app.UseCors("AllowAngularClient");
 app.UseWebSockets();
 
 // ========== WebSocket endpoint ==========
-// WebSocket endpoint for the Angular client
 app.Map("/ws", async context =>
 {
     if (!context.WebSockets.IsWebSocketRequest)
@@ -64,7 +63,6 @@ app.Map("/ws", async context =>
             break;
         }
 
-        // Handle text messages
         if (result.MessageType == WebSocketMessageType.Text)
         {
             string message = Encoding.UTF8.GetString(buffer, 0, result.Count);
@@ -83,7 +81,6 @@ app.Map("/ws", async context =>
                 CancellationToken.None);
         }
 
-        // Handle binary messages (just log and ignore)
         if (result.MessageType == WebSocketMessageType.Binary)
         {
             app.Logger.LogInformation("Received binary message of length: {Length}", result.Count);
@@ -108,21 +105,18 @@ if (!Directory.Exists(staticRootPath))
 
 var fileProvider = new PhysicalFileProvider(staticRootPath);
 
-// Serve index.html automatically for "/"
 app.UseDefaultFiles(new DefaultFilesOptions
 {
     FileProvider = fileProvider,
     RequestPath = ""
 });
 
-// Serve all static assets (JS, CSS, images, etc.)
 app.UseStaticFiles(new StaticFileOptions
 {
     FileProvider = fileProvider,
     RequestPath = ""
 });
 
-// SPA fallback – any unknown route returns index.html so Angular routing works
 app.MapFallbackToFile("index.html", new StaticFileOptions
 {
     FileProvider = fileProvider
@@ -130,7 +124,7 @@ app.MapFallbackToFile("index.html", new StaticFileOptions
 
 // ========== Start server on configured port ==========
 int port = builder.Configuration.GetValue<int>("Port", 5000);
-app.Urls.Add($"http://0.0.0.0:{port}");   // listen on all interfaces
+app.Urls.Add($"http://0.0.0.0:{port}");
 
 app.Run();
 
@@ -163,6 +157,25 @@ static string SerializeError(
             Details: details),
         options,
         requestId);
+}
+
+static TPayload? DeserializePayload<TPayload>(
+    SocketEnvelope<JsonElement>? envelope,
+    JsonElement root,
+    string rawMessage,
+    JsonSerializerOptions options) where TPayload : class
+{
+    if (envelope is not null && envelope.Payload.ValueKind == JsonValueKind.Object)
+    {
+        return JsonSerializer.Deserialize<TPayload>(envelope.Payload.GetRawText(), options);
+    }
+
+    if (root.ValueKind == JsonValueKind.Object)
+    {
+        return JsonSerializer.Deserialize<TPayload>(rawMessage, options);
+    }
+
+    return null;
 }
 
 static long ExtractTournamentId(JsonElement root, JsonSerializerOptions options)
@@ -236,20 +249,11 @@ static async Task<string> HandleTextMessageAsync(
 
         if (string.Equals(envelope?.Type, SocketMessageTypes.StartTournament, StringComparison.OrdinalIgnoreCase))
         {
-            StartTournamentRequestPayload? startRequest = null;
-
-            if (envelope is not null && envelope.Payload.ValueKind == JsonValueKind.Object)
-            {
-                startRequest = JsonSerializer.Deserialize<StartTournamentRequestPayload>(
-                    envelope.Payload.GetRawText(),
-                    jsonOptions);
-            }
-            else if (root.ValueKind == JsonValueKind.Object)
-            {
-                startRequest = JsonSerializer.Deserialize<StartTournamentRequestPayload>(
-                    message,
-                    jsonOptions);
-            }
+            var startRequest = DeserializePayload<StartTournamentRequestPayload>(
+                envelope,
+                root,
+                message,
+                jsonOptions);
 
             if (startRequest is null)
             {
@@ -300,6 +304,32 @@ static async Task<string> HandleTextMessageAsync(
                 requestId);
         }
 
+        if (string.Equals(envelope?.Type, SocketMessageTypes.RecordMatchResult, StringComparison.OrdinalIgnoreCase))
+        {
+            var matchRequest = DeserializePayload<RecordMatchResultRequestPayload>(
+                envelope,
+                root,
+                message,
+                jsonOptions);
+
+            if (matchRequest is null)
+            {
+                return SerializeError(
+                    "INVALID_PAYLOAD",
+                    "Invalid record-match-result payload.",
+                    jsonOptions,
+                    requestId);
+            }
+
+            var updatedSnapshot = await storeService.RecordMatchResultAsync(matchRequest, cancellationToken);
+
+            return SerializeEnvelope(
+                SocketMessageTypes.TournamentState,
+                new TournamentStateResponsePayload(updatedSnapshot),
+                jsonOptions,
+                requestId);
+        }
+
         return SerializeError(
             "UNSUPPORTED_MESSAGE_TYPE",
             $"Unsupported message type: {envelope?.Type ?? "(missing)"}",
@@ -318,8 +348,8 @@ static async Task<string> HandleTextMessageAsync(
     }
     catch (InvalidOperationException ex)
     {
-        logger.LogWarning(ex, "Invalid tournament configuration handling WebSocket message");
-        return SerializeError("INVALID_FORMAT", ex.Message, jsonOptions, requestId);
+        logger.LogWarning(ex, "Invalid tournament operation handling WebSocket message");
+        return SerializeError("INVALID_STATE", ex.Message, jsonOptions, requestId);
     }
     catch (JsonException ex)
     {

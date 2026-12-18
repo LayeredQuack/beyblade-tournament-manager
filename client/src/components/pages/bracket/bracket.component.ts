@@ -47,7 +47,7 @@ export class BracketComponent implements OnInit {
       return false;
     }
     const info = snap.tournament;
-    if (info.status === 'TopCut' || info.status === 'Completed') {
+    if (info.status === 'TopCut') {
       return true;
     }
     if (info.swissRoundsTotal === 0) {
@@ -61,6 +61,9 @@ export class BracketComponent implements OnInit {
   protected readonly rankedStandings = computed<TournamentStanding[]>(() => {
     const entries = [...(this.tournament()?.standings ?? [])];
     return entries.sort((a, b) => {
+      if (a.player.isDropped !== b.player.isDropped) {
+        return a.player.isDropped ? 1 : -1;
+      }
       if (a.player.isEliminated !== b.player.isEliminated) {
         return a.player.isEliminated ? 1 : -1;
       }

@@ -8,6 +8,10 @@ import {
   TournamentSetupPlayer,
 } from '../generated/socket-message';
 import { TournamentService } from '../services/tournament-service';
+import {
+  validatePlayerList,
+  validatePlayerName,
+} from '../utils/username-validation';
 
 @Component({
   selector: 'app-tournament-setup',
@@ -21,6 +25,7 @@ export class TournamentSetupComponent {
   readonly tournamentName = signal('Weekly Beyblade X');
   readonly swissRounds = signal(4);
   readonly topCutSize = signal(8);
+  readonly includeThirdPlaceMatch = signal(false);
 
   readonly newUsername = signal('');
   readonly newDisplayName = signal('');
@@ -45,11 +50,17 @@ export class TournamentSetupComponent {
   }
 
   addPlayer(): void {
-    const cleanUsername = this.newUsername().trim().toLowerCase();
-    const cleanDisplay = this.newDisplayName().trim() || this.newUsername().trim();
+    const userCheck = validatePlayerName(this.newUsername());
+    if (!userCheck.valid) {
+      this.errorMessage.set(userCheck.error ?? 'Username is required.');
+      return;
+    }
 
-    if (!cleanUsername) {
-      this.errorMessage.set('Username is required.');
+    const cleanUsername = userCheck.value.toLowerCase();
+    const rawDisplay = this.newDisplayName().trim();
+    const displayCheck = validatePlayerName(rawDisplay || cleanUsername);
+    if (!displayCheck.valid) {
+      this.errorMessage.set(displayCheck.error ?? 'Invalid display name.');
       return;
     }
 
@@ -63,7 +74,7 @@ export class TournamentSetupComponent {
 
     this.players.update((list) => [
       ...list,
-      { username: cleanUsername, displayName: cleanDisplay },
+      { username: cleanUsername, displayName: displayCheck.value },
     ]);
 
     this.newUsername.set('');
@@ -81,11 +92,18 @@ export class TournamentSetupComponent {
       return;
     }
 
+    const listError = validatePlayerList(this.players());
+    if (listError) {
+      this.errorMessage.set(listError);
+      return;
+    }
+
     const payload: StartTournamentRequestPayload = {
       name: this.tournamentName().trim(),
       swissRoundsTotal: Number(this.swissRounds()),
       topCutSize: Number(this.topCutSize()),
       players: this.players(),
+      includeThirdPlaceMatch: this.includeThirdPlaceMatch(),
     };
 
     const envelope: SocketEnvelope<StartTournamentRequestPayload> = {

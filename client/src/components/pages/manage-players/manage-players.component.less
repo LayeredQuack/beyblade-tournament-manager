@@ -1,0 +1,41 @@
+@import "tokens";
+
+:host {
+  display: block;
+
+  .card {
+    border-radius: 0.65rem;
+  }
+}
+
+.sort-btn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  padding: 0;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  white-space: nowrap;
+
+  &:hover,
+  &:focus-visible {
+    color: @arena-text-bright;
+    outline: none;
+  }
+
+  &:focus-visible {
+    box-shadow: 0 0 0 0.15rem fade(@arena-accent, 35%);
+    border-radius: 0.2rem;
+  }
+}
+
+th[aria-sort='ascending'] .sort-btn,
+th[aria-sort='descending'] .sort-btn {
+  color: @arena-accent;
+}

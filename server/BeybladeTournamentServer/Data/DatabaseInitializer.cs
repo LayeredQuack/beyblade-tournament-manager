@@ -23,6 +23,7 @@ public class DatabaseInitializer
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 username TEXT NOT NULL UNIQUE,
                 display_name TEXT NOT NULL,
+                profile_picture_url TEXT NULL,
                 created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
             );
 
@@ -52,6 +53,7 @@ public class DatabaseInitializer
                 two_point_finishes INTEGER NOT NULL DEFAULT 0,
                 one_point_finishes INTEGER NOT NULL DEFAULT 0,
                 is_eliminated INTEGER NOT NULL DEFAULT 0,
+                is_dropped INTEGER NOT NULL DEFAULT 0,
                 UNIQUE (tournament_id, player_id),
                 FOREIGN KEY (tournament_id) REFERENCES tournaments(id) ON DELETE CASCADE,
                 FOREIGN KEY (player_id) REFERENCES players(id) ON DELETE CASCADE
@@ -110,6 +112,8 @@ public class DatabaseInitializer
         await EnsureIncludeThirdPlaceMatchColumnAsync(connection, cancellationToken);
         await EnsureFinishCountColumnsAsync(connection, cancellationToken);
         await EnsureMatchFinishCountColumnsAsync(connection, cancellationToken);
+        await EnsureIsDroppedColumnAsync(connection, cancellationToken);
+        await EnsureProfilePictureUrlColumnAsync(connection, cancellationToken);
 
         _logger.LogInformation("SQLite tournament database initialized successfully.");
     }
@@ -207,6 +211,54 @@ public class DatabaseInitializer
                 await using var alterCmd = new SqliteCommand(alterSql, connection);
                 await alterCmd.ExecuteNonQueryAsync(cancellationToken);
             }
+        }
+    }
+
+    private static async Task EnsureIsDroppedColumnAsync(
+        SqliteConnection connection,
+        CancellationToken cancellationToken)
+    {
+        var existingColumns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        await using (var infoCmd = new SqliteCommand("PRAGMA table_info(tournament_entries);", connection))
+        await using (var reader = await infoCmd.ExecuteReaderAsync(cancellationToken))
+        {
+            while (await reader.ReadAsync(cancellationToken))
+            {
+                existingColumns.Add(reader.GetString(reader.GetOrdinal("name")));
+            }
+        }
+
+        if (!existingColumns.Contains("is_dropped"))
+        {
+            await using var alterCmd = new SqliteCommand(
+                "ALTER TABLE tournament_entries ADD COLUMN is_dropped INTEGER NOT NULL DEFAULT 0;",
+                connection);
+            await alterCmd.ExecuteNonQueryAsync(cancellationToken);
+        }
+    }
+
+    private static async Task EnsureProfilePictureUrlColumnAsync(
+        SqliteConnection connection,
+        CancellationToken cancellationToken)
+    {
+        var existingColumns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        await using (var infoCmd = new SqliteCommand("PRAGMA table_info(players);", connection))
+        await using (var reader = await infoCmd.ExecuteReaderAsync(cancellationToken))
+        {
+            while (await reader.ReadAsync(cancellationToken))
+            {
+                existingColumns.Add(reader.GetString(reader.GetOrdinal("name")));
+            }
+        }
+
+        if (!existingColumns.Contains("profile_picture_url"))
+        {
+            await using var alterCmd = new SqliteCommand(
+                "ALTER TABLE players ADD COLUMN profile_picture_url TEXT NULL;",
+                connection);
+            await alterCmd.ExecuteNonQueryAsync(cancellationToken);
         }
     }
 }

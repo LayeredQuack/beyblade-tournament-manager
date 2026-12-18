@@ -7,3 +7,43 @@
     border-radius: 0.65rem;
   }
 }
+
+.mode-toggle {
+  display: inline-flex;
+  padding: 0.2rem;
+  border-radius: 999px;
+  background: fade(@arena-input-bg, 90%);
+  border: 1px solid fade(@arena-accent, 28%);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.25);
+}
+
+.mode-toggle-btn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: @arena-muted;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  padding: 0.55rem 1rem;
+  border-radius: 999px;
+  transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+
+  &:hover {
+    color: @arena-text-bright;
+  }
+
+  &.active {
+    color: #052033;
+    background: linear-gradient(180deg, lighten(@arena-accent, 6%) 0%, @arena-accent 100%);
+    box-shadow: 0 0 0 1px fade(@arena-accent, 40%), 0 8px 18px fade(@arena-accent, 22%);
+  }
+}
+
+.roster-dropped {
+  opacity: 0.55;
+}
+
+.swap-row td {
+  background: fade(@arena-accent, 8%);
+}

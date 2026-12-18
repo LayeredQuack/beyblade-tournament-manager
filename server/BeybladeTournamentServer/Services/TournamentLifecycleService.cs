@@ -83,6 +83,11 @@ public sealed class TournamentLifecycleService
       throw new ArgumentException("Tournament name is required.");
     }
 
+    if (tournamentName.Length > MaxNameLength)
+    {
+      throw new ArgumentException($"Tournament name exceeds {MaxNameLength} characters.");
+    }
+
     if (request.Players is null || request.Players.Count < 2)
     {
       throw new ArgumentException("At least 2 players are required.");
@@ -102,7 +107,6 @@ public sealed class TournamentLifecycleService
     {
       var uniquePlayerIds = new List<int>(normalizedRequest.Players.Count);
       var seenPlayerIds = new HashSet<int>();
-      var entryToPlayerId = new Dictionary<long, int>();
 
       foreach (var draft in normalizedRequest.Players)
       {
@@ -217,89 +221,15 @@ public sealed class TournamentLifecycleService
 
         var insertedEntryId = Convert.ToInt64(await insertEntryCmd.ExecuteScalarAsync(cancellationToken));
         seededEntries.Add((insertedEntryId, seed));
-        entryToPlayerId[insertedEntryId] = playerId;
       }
 
       var plannedMatches = GenerateOpeningRound(seededEntries, format.StartMode);
-      var utcNowIso = DateTimeOffset.UtcNow.ToString("o");
-
-      foreach (var plannedMatch in plannedMatches)
-      {
-        long? player2EntryId = plannedMatch.Player2EntryId;
-        long? winnerEntryId = null;
-        var isCompleted = false;
-        string? completedAt = null;
-
-        if (plannedMatch.IsBye)
-        {
-          await using var byeRecipientCmd = new SqliteCommand(
-              """
-              UPDATE tournament_entries
-              SET wins = wins + 1, byes = byes + 1
-              WHERE id = @entryId;
-              """,
-              connection,
-              tx);
-          byeRecipientCmd.Parameters.AddWithValue("@entryId", plannedMatch.Player1EntryId);
-          await byeRecipientCmd.ExecuteNonQueryAsync(cancellationToken);
-
-          if (entryToPlayerId.TryGetValue(plannedMatch.Player1EntryId, out var byePlayerId))
-          {
-            await using var byeLifetimeCmd = new SqliteCommand(
-                """
-                INSERT OR IGNORE INTO player_lifetime_stats (player_id)
-                VALUES (@playerId);
-                UPDATE player_lifetime_stats
-                SET wins = wins + 1, byes = byes + 1
-                WHERE player_id = @playerId;
-                """,
-                connection,
-                tx);
-            byeLifetimeCmd.Parameters.AddWithValue("@playerId", byePlayerId);
-            await byeLifetimeCmd.ExecuteNonQueryAsync(cancellationToken);
-          }
-
-          player2EntryId = null;
-          winnerEntryId = plannedMatch.Player1EntryId;
-          isCompleted = true;
-          completedAt = utcNowIso;
-        }
-
-        await using var matchInsertCmd = new SqliteCommand(
-            """
-            INSERT INTO matches (
-                tournament_id, stage, round_number, bracket_slot,
-                player1_entry_id, player2_entry_id, winner_entry_id,
-                player1_points, player2_points, is_completed, completed_at
-            ) VALUES (
-                @tournamentId, @stage, @roundNumber, @bracketSlot,
-                @player1EntryId, @player2EntryId, @winnerEntryId,
-                @player1Points, @player2Points, @isCompleted, @completedAt
-            );
-            """,
-            connection,
-            tx);
-
-        matchInsertCmd.Parameters.AddWithValue("@tournamentId", tournamentId);
-        matchInsertCmd.Parameters.AddWithValue("@stage", plannedMatch.Stage);
-        matchInsertCmd.Parameters.AddWithValue("@roundNumber", plannedMatch.RoundNumber);
-        matchInsertCmd.Parameters.AddWithValue("@bracketSlot", plannedMatch.BracketSlot);
-        matchInsertCmd.Parameters.AddWithValue("@player1EntryId", plannedMatch.Player1EntryId);
-        matchInsertCmd.Parameters.AddWithValue(
-            "@player2EntryId",
-            (object?)player2EntryId ?? DBNull.Value);
-        matchInsertCmd.Parameters.AddWithValue(
-            "@winnerEntryId",
-            (object?)winnerEntryId ?? DBNull.Value);
-        matchInsertCmd.Parameters.AddWithValue("@player1Points", 0);
-        matchInsertCmd.Parameters.AddWithValue("@player2Points", 0);
-        matchInsertCmd.Parameters.AddWithValue("@isCompleted", isCompleted ? 1 : 0);
-        matchInsertCmd.Parameters.AddWithValue(
-            "@completedAt",
-            (object?)completedAt ?? DBNull.Value);
-
-        await matchInsertCmd.ExecuteNonQueryAsync(cancellationToken);
-      }
+      await MatchWriter.InsertPlannedMatchesAsync(
+          connection,
+          tx,
+          tournamentId,
+          plannedMatches,
+          cancellationToken);
 
       await tx.CommitAsync(cancellationToken);
 

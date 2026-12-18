@@ -47,16 +47,23 @@ export class SwissRowComponent {
 
   protected readonly player2EntryId = computed(() => this.match().player2?.entryId ?? null);
 
+  protected readonly isBye = computed(
+    () => this.match().isBye || this.player2EntryId() === null
+  );
+
   protected readonly player2Name = computed(() => {
-    const p2 = this.match().player2;
-    if (!p2) {
+    if (this.isBye()) {
       return 'BYE';
     }
-    return p2.displayName || p2.username;
+    const p2 = this.match().player2;
+    return p2 ? p2.displayName || p2.username : 'BYE';
   });
 
   protected readonly winnerLabel = computed(() => {
     const m = this.match();
+    if (this.isBye()) {
+      return `${this.player1Name()} (bye)`;
+    }
     if (!m.isCompleted && m.winnerEntryId === null) {
       return 'Pending';
     }
@@ -70,6 +77,8 @@ export class SwissRowComponent {
     return 'Draw';
   });
 
+  protected readonly canEdit = computed(() => !this.isBye());
+
   constructor() {
     effect(() => {
       const m = this.match();
@@ -80,6 +89,9 @@ export class SwissRowComponent {
   }
 
   protected enterEdit(): void {
+    if (!this.canEdit()) {
+      return;
+    }
     this.resetDraftFromMatch(this.match());
     this.isEditing.set(true);
   }

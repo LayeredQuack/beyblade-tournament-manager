@@ -1,0 +1,60 @@
+<section class="card bg-dark text-light border-secondary mb-4">
+  <div class="card-header border-secondary fw-semibold">Create Player</div>
+  <div class="card-body">
+    <p class="text-secondary small mb-3">
+      Username is identity and cannot change later. A profile picture is optional —
+      skip it now and add or replace it later from the table.
+    </p>
+
+    <div class="row g-3 align-items-start">
+      <div class="col-auto">
+        <app-player-avatar [url]="previewUrl()" [name]="displayName() || username() || 'New'" size="lg" />
+      </div>
+      <div class="col">
+        <div class="row g-3">
+          <div class="col-md-6">
+            <label class="form-label" for="createUsername">Username</label>
+            <input id="createUsername" type="text" class="form-control arena-input" maxlength="32" autocomplete="off"
+              placeholder="blader1" [ngModel]="username()" (ngModelChange)="username.set($event)"
+              (keydown.enter)="submit(fileInput)" />
+          </div>
+          <div class="col-md-6">
+            <label class="form-label" for="createDisplayName">Display name</label>
+            <input id="createDisplayName" type="text" class="form-control arena-input" maxlength="32" autocomplete="off"
+              placeholder="Defaults to username" [ngModel]="displayName()" (ngModelChange)="displayName.set($event)"
+              (keydown.enter)="submit(fileInput)" />
+          </div>
+        </div>
+
+        <div class="mt-3">
+          <div class="form-label mb-1">Profile picture <span class="text-secondary fw-normal">(optional)</span></div>
+          <input id="createPicture" #fileInput type="file" class="visually-hidden"
+            accept="image/jpeg,image/png,image/webp,image/gif" (change)="onFileChange($event)" />
+          <div class="d-flex flex-wrap align-items-center gap-2">
+            <button type="button" class="btn btn-outline-info btn-sm" (click)="fileInput.click()">
+              {{ previewUrl() ? 'Change photo' : 'Add photo' }}
+            </button>
+            @if (previewUrl()) {
+            <span class="text-secondary small">{{ pictureName() }}</span>
+            <button type="button" class="btn btn-outline-secondary btn-sm" (click)="clearPicture(fileInput)">
+              Remove photo
+            </button>
+            } @else {
+            <span class="text-secondary small">Leave empty to register with initials only.</span>
+            }
+          </div>
+        </div>
+
+        @if (fieldError(); as err) {
+        <div class="text-danger small mt-2">{{ err }}</div>
+        }
+
+        <div class="d-flex justify-content-end mt-3">
+          <button type="button" class="btn btn-primary fw-semibold" [disabled]="isSaving()" (click)="submit(fileInput)">
+            {{ isSaving() ? saveLabel() : 'Create Player' }}
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>

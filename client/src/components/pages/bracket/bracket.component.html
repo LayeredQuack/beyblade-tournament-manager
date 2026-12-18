@@ -53,7 +53,7 @@
               </tr>
               } @else {
               @for (entry of rankedStandings(); track entry.player.entryId; let idx = $index) {
-              <tr [class.opacity-50]="entry.player.isEliminated">
+              <tr [class.opacity-50]="entry.player.isEliminated || entry.player.isDropped">
                 <td class="fw-semibold">{{ idx + 1 }}</td>
                 <td>
                   <div class="fw-medium">{{ entry.player.displayName }}</div>
@@ -62,7 +62,9 @@
                 <td class="text-center">{{ entry.wins }}-{{ entry.losses }}</td>
                 <td class="text-center">{{ entry.pointsGiven }}</td>
                 <td class="text-center">
-                  @if (entry.player.isEliminated) {
+                  @if (entry.player.isDropped) {
+                  <span class="badge text-bg-secondary">Dropped</span>
+                  } @else if (entry.player.isEliminated) {
                   <span class="badge text-bg-danger">Eliminated</span>
                   } @else {
                   <span class="badge text-bg-success">Active</span>
@@ -82,7 +84,7 @@
   <div class="col-xl-8">
     @if (isEliminationStage()) {
     <app-top-cut [matches]="active.matches" [standings]="rankedStandings()" [topCutSize]="active.tournament.topCutSize"
-      [includeThirdPlaceMatch]="false" (matchResult)="onTopCutMatchResult($event)"
+      [includeThirdPlaceMatch]="active.tournament.includeThirdPlaceMatch" (matchResult)="onTopCutMatchResult($event)"
       (championChange)="onChampionChange($event)" />
     } @else {
     <app-swiss-display [matches]="active.matches" [swissRoundsTotal]="active.tournament.swissRoundsTotal"

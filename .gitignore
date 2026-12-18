@@ -260,3 +260,5 @@ client/node_modules
 client/.angular
 client/dist
 server/BeybladeTournamentServer/beyblade.db
+server/**/uploads/profiles/*
+!server/**/uploads/profiles/.gitkeep

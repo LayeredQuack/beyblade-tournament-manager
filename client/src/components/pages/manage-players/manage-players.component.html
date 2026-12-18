@@ -1,0 +1,170 @@
+<div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4">
+  <div>
+    <h2 class="h4 fw-bold mb-1">Manage Players</h2>
+    <p class="text-secondary mb-0 small">
+      Register bladers here with username and display name. Photos are optional — add or change them later. Tournaments
+      only add players from this directory.
+    </p>
+  </div>
+  <span class="badge text-bg-secondary">
+    {{ filteredPlayers().length }}
+    / {{ totalCount() || players().length }} Bladers
+  </span>
+</div>
+
+@if (errorMessage(); as err) {
+<ngb-alert type="danger" (closed)="errorMessage.set(null)" class="mb-3">
+  {{ err }}
+</ngb-alert>
+}
+
+@if (statusMessage(); as msg) {
+<ngb-alert type="info" (closed)="statusMessage.set(null)" class="mb-3">
+  {{ msg }}
+</ngb-alert>
+}
+
+@if (!isConnected()) {
+<ngb-alert type="warning" [dismissible]="false" class="mb-3">
+  WebSocket is offline. Player records will load once the server is connected.
+</ngb-alert>
+}
+
+<app-player-create-form (submitted)="onCreatePlayer($event)" />
+
+<section class="card bg-dark text-light border-secondary">
+  <div class="card-header border-secondary">
+    <div class="row g-3 align-items-end">
+      <div class="col-lg-7">
+        <label for="playerSearch" class="form-label mb-1">Search</label>
+        <input id="playerSearch" type="search" class="form-control arena-input"
+          placeholder="Search username or display name" autocomplete="off" [ngModel]="searchText()"
+          (ngModelChange)="searchText.set($event)" />
+      </div>
+      <div class="col-lg-5 text-lg-end">
+        <span class="text-secondary small">
+          Click a column header to sort. Username is identity. Use 📝 to edit display name or add, change, or remove a
+          photo.
+        </span>
+      </div>
+    </div>
+  </div>
+
+  <div class="card-body p-0">
+    <div class="table-responsive">
+      <table class="table table-dark table-striped table-hover table-bordered align-middle mb-0">
+        <thead>
+          <tr>
+            <th scope="col" style="width: 3.5rem;">Photo</th>
+            <th scope="col" [attr.aria-sort]="ariaSort('id')">
+              <button type="button" class="sort-btn" (click)="toggleSort('id')">
+                ID
+                @if (sortKey() === 'id') {
+                <span aria-hidden="true">{{ sortDir() === 'asc' ? '▲' : '▼' }}</span>
+                }
+              </button>
+            </th>
+            <th scope="col" [attr.aria-sort]="ariaSort('username')">
+              <button type="button" class="sort-btn" (click)="toggleSort('username')">
+                Username
+                @if (sortKey() === 'username') {
+                <span aria-hidden="true">{{ sortDir() === 'asc' ? '▲' : '▼' }}</span>
+                }
+              </button>
+            </th>
+            <th scope="col" [attr.aria-sort]="ariaSort('displayName')">
+              <button type="button" class="sort-btn" (click)="toggleSort('displayName')">
+                Display Name
+                @if (sortKey() === 'displayName') {
+                <span aria-hidden="true">{{ sortDir() === 'asc' ? '▲' : '▼' }}</span>
+                }
+              </button>
+            </th>
+            <th scope="col" class="text-center" [attr.aria-sort]="ariaSort('tournamentsPlayed')">
+              <button type="button" class="sort-btn" (click)="toggleSort('tournamentsPlayed')">
+                Events
+                @if (sortKey() === 'tournamentsPlayed') {
+                <span aria-hidden="true">{{ sortDir() === 'asc' ? '▲' : '▼' }}</span>
+                }
+              </button>
+            </th>
+            <th scope="col" class="text-center" [attr.aria-sort]="ariaSort('tournamentsWon')">
+              <button type="button" class="sort-btn" (click)="toggleSort('tournamentsWon')">
+                Titles
+                @if (sortKey() === 'tournamentsWon') {
+                <span aria-hidden="true">{{ sortDir() === 'asc' ? '▲' : '▼' }}</span>
+                }
+              </button>
+            </th>
+            <th scope="col" class="text-center" [attr.aria-sort]="ariaSort('matchWins')">
+              <button type="button" class="sort-btn" (click)="toggleSort('matchWins')">
+                W
+                @if (sortKey() === 'matchWins') {
+                <span aria-hidden="true">{{ sortDir() === 'asc' ? '▲' : '▼' }}</span>
+                }
+              </button>
+            </th>
+            <th scope="col" class="text-center" [attr.aria-sort]="ariaSort('matchLosses')">
+              <button type="button" class="sort-btn" (click)="toggleSort('matchLosses')">
+                L
+                @if (sortKey() === 'matchLosses') {
+                <span aria-hidden="true">{{ sortDir() === 'asc' ? '▲' : '▼' }}</span>
+                }
+              </button>
+            </th>
+            <th scope="col" class="text-center" [attr.aria-sort]="ariaSort('byes')">
+              <button type="button" class="sort-btn" (click)="toggleSort('byes')">
+                Byes
+                @if (sortKey() === 'byes') {
+                <span aria-hidden="true">{{ sortDir() === 'asc' ? '▲' : '▼' }}</span>
+                }
+              </button>
+            </th>
+            <th scope="col" class="text-center" [attr.aria-sort]="ariaSort('pointsGiven')">
+              <button type="button" class="sort-btn" (click)="toggleSort('pointsGiven')">
+                Pts For
+                @if (sortKey() === 'pointsGiven') {
+                <span aria-hidden="true">{{ sortDir() === 'asc' ? '▲' : '▼' }}</span>
+                }
+              </button>
+            </th>
+            <th scope="col" class="text-center" [attr.aria-sort]="ariaSort('pointsReceived')">
+              <button type="button" class="sort-btn" (click)="toggleSort('pointsReceived')">
+                Pts Against
+                @if (sortKey() === 'pointsReceived') {
+                <span aria-hidden="true">{{ sortDir() === 'asc' ? '▲' : '▼' }}</span>
+                }
+              </button>
+            </th>
+            <th scope="col" [attr.aria-sort]="ariaSort('createdAt')">
+              <button type="button" class="sort-btn" (click)="toggleSort('createdAt')">
+                Created
+                @if (sortKey() === 'createdAt') {
+                <span aria-hidden="true">{{ sortDir() === 'asc' ? '▲' : '▼' }}</span>
+                }
+              </button>
+            </th>
+            <th scope="col" class="text-end" style="width: 9.5rem;">Edit</th>
+          </tr>
+        </thead>
+        <tbody>
+          @if (filteredPlayers().length === 0) {
+          <tr>
+            <td colspan="13" class="text-center text-secondary py-4">
+              @if (players().length === 0) {
+              No players yet. Use Create Player above to register the first blader.
+              } @else {
+              No bladers match “{{ searchText() }}”.
+              }
+            </td>
+          </tr>
+          } @else {
+          @for (row of filteredPlayers(); track row.player.id) {
+          <tr app-player-row [item]="row" (savePlayer)="onSavePlayer($event)" (cancelEdit)="onCancelEdit()"></tr>
+          }
+          }
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>

@@ -8,17 +8,20 @@ public sealed class TournamentStoreService
     private readonly TournamentLifecycleService _lifecycleService;
     private readonly MatchResultService _matchResultService;
     private readonly RoundProgressionService _roundProgressionService;
+    private readonly TournamentEditService _editService;
 
     public TournamentStoreService(
         TournamentQueryService queryService,
         TournamentLifecycleService lifecycleService,
         MatchResultService matchResultService,
-        RoundProgressionService roundProgressionService)
+        RoundProgressionService roundProgressionService,
+        TournamentEditService editService)
     {
         _queryService = queryService;
         _lifecycleService = lifecycleService;
         _matchResultService = matchResultService;
         _roundProgressionService = roundProgressionService;
+        _editService = editService;
     }
 
     public Task<IReadOnlyList<TournamentSnapshot>> GetActiveTournamentsAsync(
@@ -44,4 +47,19 @@ public sealed class TournamentStoreService
         long tournamentId,
         CancellationToken cancellationToken = default) =>
         _roundProgressionService.GenerateNextRoundAsync(tournamentId, cancellationToken);
+
+    public Task<TournamentSnapshot> UpdateTournamentAsync(
+        UpdateTournamentRequestPayload request,
+        CancellationToken cancellationToken = default) =>
+        _editService.UpdateTournamentAsync(request, cancellationToken);
+
+    public Task<TournamentSnapshot> DropTournamentPlayerAsync(
+        DropTournamentPlayerRequestPayload request,
+        CancellationToken cancellationToken = default) =>
+        _editService.DropPlayerAsync(request, cancellationToken);
+
+    public Task<TournamentSnapshot> SwapTournamentPlayerAsync(
+        SwapTournamentPlayerRequestPayload request,
+        CancellationToken cancellationToken = default) =>
+        _editService.SwapPlayerAsync(request, cancellationToken);
 }

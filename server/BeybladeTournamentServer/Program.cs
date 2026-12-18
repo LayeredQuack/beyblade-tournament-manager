@@ -19,7 +19,10 @@ builder.Services.AddSingleton<TournamentQueryService>();
 builder.Services.AddSingleton<TournamentLifecycleService>();
 builder.Services.AddSingleton<MatchResultService>();
 builder.Services.AddSingleton<RoundProgressionService>();
+builder.Services.AddSingleton<TournamentEditService>();
 builder.Services.AddSingleton<TournamentStoreService>();
+builder.Services.AddSingleton<PlayerDirectoryService>();
+builder.Services.AddSingleton<ProfilePictureStorage>();
 
 // CORS (needed while developing or if you ever host Angular separately)
 builder.Services.AddCors(options =>
@@ -40,6 +43,62 @@ await dbInitializer.InitializeAsync(app.Lifetime.ApplicationStopping);
 app.UseCors("AllowAngularClient");
 app.UseWebSockets();
 
+// Profile pictures are uploaded over HTTP (multipart), not /ws.
+var uploadsRoot = Path.Combine(app.Environment.ContentRootPath, "uploads");
+Directory.CreateDirectory(Path.Combine(uploadsRoot, "profiles"));
+app.UseStaticFiles(new StaticFileOptions
+{
+    FileProvider = new PhysicalFileProvider(uploadsRoot),
+    RequestPath = "/uploads"
+});
+
+app.MapPost("/api/uploads/profile-picture", async (
+    HttpRequest request,
+    ProfilePictureStorage storage,
+    ILoggerFactory loggerFactory,
+    CancellationToken cancellationToken) =>
+{
+    var logger = loggerFactory.CreateLogger("ProfilePictureUpload");
+    if (!request.HasFormContentType)
+    {
+        return Results.BadRequest(new
+        {
+            message = "Send the image as multipart/form-data with field 'file'."
+        });
+    }
+
+    IFormCollection form;
+    try
+    {
+        form = await request.ReadFormAsync(cancellationToken);
+    }
+    catch (Exception ex)
+    {
+        logger.LogWarning(ex, "Failed to read profile-picture form");
+        return Results.BadRequest(new { message = "Could not read the uploaded file." });
+    }
+
+    var file = form.Files.GetFile("file") ?? form.Files.FirstOrDefault();
+    if (file is null)
+    {
+        return Results.BadRequest(new { message = "Choose an image file named 'file'." });
+    }
+
+    try
+    {
+        var result = await storage.SaveAsync(file, cancellationToken);
+        logger.LogInformation(
+            "Stored profile picture {Url} ({Size} bytes)",
+            result.Url,
+            result.SizeBytes);
+        return Results.Ok(result);
+    }
+    catch (ArgumentException ex)
+    {
+        return Results.BadRequest(new { message = ex.Message });
+    }
+}).DisableAntiforgery();
+
 // ========== WebSocket endpoint ==========
 app.Map("/ws", async context =>
 {
@@ -53,6 +112,7 @@ app.Map("/ws", async context =>
     app.Logger.LogInformation("Angular client connected via WebSocket");
 
     var storeService = context.RequestServices.GetRequiredService<TournamentStoreService>();
+    var playerDirectory = context.RequestServices.GetRequiredService<PlayerDirectoryService>();
     var buffer = new byte[1024 * 4];
 
     while (webSocket.State == WebSocketState.Open)
@@ -76,6 +136,7 @@ app.Map("/ws", async context =>
             string response = await HandleTextMessageAsync(
                 message,
                 storeService,
+                playerDirectory,
                 app.Logger,
                 context.RequestAborted);
 
@@ -221,6 +282,7 @@ static long ExtractTournamentId(JsonElement root, JsonSerializerOptions options)
 static async Task<string> HandleTextMessageAsync(
     string message,
     TournamentStoreService storeService,
+    PlayerDirectoryService playerDirectory,
     ILogger logger,
     CancellationToken cancellationToken)
 {
@@ -361,6 +423,153 @@ static async Task<string> HandleTextMessageAsync(
             return SerializeEnvelope(
                 SocketMessageTypes.TournamentState,
                 new TournamentStateResponsePayload(updatedSnapshot),
+                jsonOptions,
+                requestId);
+        }
+
+        if (string.Equals(envelope?.Type, SocketMessageTypes.UpdateTournament, StringComparison.OrdinalIgnoreCase))
+        {
+            var updateRequest = DeserializePayload<UpdateTournamentRequestPayload>(
+                envelope,
+                root,
+                message,
+                jsonOptions);
+
+            if (updateRequest is null)
+            {
+                return SerializeError(
+                    "INVALID_PAYLOAD",
+                    "Invalid update-tournament payload.",
+                    jsonOptions,
+                    requestId);
+            }
+
+            var updatedSnapshot = await storeService.UpdateTournamentAsync(updateRequest, cancellationToken);
+
+            return SerializeEnvelope(
+                SocketMessageTypes.TournamentState,
+                new TournamentStateResponsePayload(updatedSnapshot),
+                jsonOptions,
+                requestId);
+        }
+
+        if (string.Equals(envelope?.Type, SocketMessageTypes.DropTournamentPlayer, StringComparison.OrdinalIgnoreCase))
+        {
+            var dropRequest = DeserializePayload<DropTournamentPlayerRequestPayload>(
+                envelope,
+                root,
+                message,
+                jsonOptions);
+
+            if (dropRequest is null)
+            {
+                return SerializeError(
+                    "INVALID_PAYLOAD",
+                    "Invalid drop-tournament-player payload.",
+                    jsonOptions,
+                    requestId);
+            }
+
+            var updatedSnapshot = await storeService.DropTournamentPlayerAsync(dropRequest, cancellationToken);
+
+            return SerializeEnvelope(
+                SocketMessageTypes.TournamentState,
+                new TournamentStateResponsePayload(updatedSnapshot),
+                jsonOptions,
+                requestId);
+        }
+
+        if (string.Equals(envelope?.Type, SocketMessageTypes.SwapTournamentPlayer, StringComparison.OrdinalIgnoreCase))
+        {
+            var swapRequest = DeserializePayload<SwapTournamentPlayerRequestPayload>(
+                envelope,
+                root,
+                message,
+                jsonOptions);
+
+            if (swapRequest is null)
+            {
+                return SerializeError(
+                    "INVALID_PAYLOAD",
+                    "Invalid swap-tournament-player payload.",
+                    jsonOptions,
+                    requestId);
+            }
+
+            var updatedSnapshot = await storeService.SwapTournamentPlayerAsync(swapRequest, cancellationToken);
+
+            return SerializeEnvelope(
+                SocketMessageTypes.TournamentState,
+                new TournamentStateResponsePayload(updatedSnapshot),
+                jsonOptions,
+                requestId);
+        }
+
+        if (string.Equals(envelope?.Type, SocketMessageTypes.GetPlayers, StringComparison.OrdinalIgnoreCase))
+        {
+            var getPlayersRequest = DeserializePayload<GetPlayersRequestPayload>(
+                envelope,
+                root,
+                message,
+                jsonOptions);
+
+            var loaded = await playerDirectory.GetPlayersAsync(getPlayersRequest, cancellationToken);
+
+            return SerializeEnvelope(
+                SocketMessageTypes.PlayersLoaded,
+                loaded,
+                jsonOptions,
+                requestId);
+        }
+
+        if (string.Equals(envelope?.Type, SocketMessageTypes.UpdatePlayer, StringComparison.OrdinalIgnoreCase))
+        {
+            var updatePlayerRequest = DeserializePayload<UpdatePlayerRequestPayload>(
+                envelope,
+                root,
+                message,
+                jsonOptions);
+
+            if (updatePlayerRequest is null)
+            {
+                return SerializeError(
+                    "INVALID_PAYLOAD",
+                    "Invalid update-player payload.",
+                    jsonOptions,
+                    requestId);
+            }
+
+            var updatedPlayer = await playerDirectory.UpdatePlayerAsync(updatePlayerRequest, cancellationToken);
+
+            return SerializeEnvelope(
+                SocketMessageTypes.PlayerUpdated,
+                updatedPlayer,
+                jsonOptions,
+                requestId);
+        }
+
+        if (string.Equals(envelope?.Type, SocketMessageTypes.CreatePlayer, StringComparison.OrdinalIgnoreCase))
+        {
+            var createPlayerRequest = DeserializePayload<CreatePlayerRequestPayload>(
+                envelope,
+                root,
+                message,
+                jsonOptions);
+
+            if (createPlayerRequest is null)
+            {
+                return SerializeError(
+                    "INVALID_PAYLOAD",
+                    "Invalid create-player payload.",
+                    jsonOptions,
+                    requestId);
+            }
+
+            var createdPlayer = await playerDirectory.CreatePlayerAsync(createPlayerRequest, cancellationToken);
+
+            return SerializeEnvelope(
+                SocketMessageTypes.PlayerCreated,
+                createdPlayer,
                 jsonOptions,
                 requestId);
         }

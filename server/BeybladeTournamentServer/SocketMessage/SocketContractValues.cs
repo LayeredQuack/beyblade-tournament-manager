@@ -46,4 +46,7 @@ public static class TournamentChangeTypeValues
     public const string RoundGenerated = "round-generated";
     public const string TopCutStarted = "top-cut-started";
     public const string TournamentCompleted = "tournament-completed";
+    public const string TournamentUpdated = "tournament-updated";
+    public const string PlayerDropped = "player-dropped";
+    public const string PlayerSwapped = "player-swapped";
 }

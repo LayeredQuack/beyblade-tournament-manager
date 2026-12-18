@@ -1,65 +1,258 @@
 # Beyblade Tournament Manager
 
-Real-time Beyblade tournament runner built with an **ASP.NET Core (C#)** backend, an **Angular 21** client, and **SQLite** persistence.
+A local **Beyblade X** tournament runner. One browser, one ASP.NET process, and one SQLite file are enough to register a roster, pair Swiss rounds, record scores (including 3/2/1-point finishes), and play a single-elimination top cut.
 
-## Project Overview & Goals
+There is no REST tournament API. The Angular SPA is static files; every command and snapshot travels as JSON over a WebSocket at `/ws`. The server is the system of record for pairings, standings, and persistence.
 
-- Start a tournament, configure Swiss rounds and top-cut size (default `8`), and enter player usernames.
-- Pair opponents for Swiss rounds with rematch avoidance and bye handling.
-- Track player wins, losses, points given, points received, and point differential.
-- Seed top Swiss finishers into a single-elimination bracket to crown a champion.
-- Record match winners and scores, persist everything to SQLite, advance rounds, and push live updates over sockets.
-- View active tournament progress and browse past tournament data.
+| Layer | Stack | Responsibility |
+| --- | --- | --- |
+| **Client** | Angular 22 (standalone components, signals, Less, Bootstrap 5 / ng-bootstrap) | Setup UI, Swiss score entry, standings, top-cut bracket |
+| **Server** | ASP.NET Core on .NET 10 (`BeybladeTournamentServer`) | Tournament rules, SQLite, `/ws` protocol, hosts the built SPA |
+| **Database** | SQLite (`beyblade.db`) | Players, tournaments, entries, matches, lifetime stats |
 
-## How WebSockets & the Database Work Together
+The production Angular build lands in `server/www`. The .NET host serves `server/www/browser` with SPA fallback, so a single process on port **5000** is the full app.
 
-### WebSocket / Hub Layer
-The server maintains real-time connections with connected clients via `/ws` endpoint using `SocketEnvelope<TPayload>` with `JsonNamingPolicy.CamelCase`. The hub broadcasts match updates, standings changes, and round transitions.
+See [client/README.md](client/README.md) for pages and components, and [server/README.md](server/README.md) for C# services.
 
-### Persistence (SQLite)
-- **Tournaments** — stores tournament metadata and state (name, status, swiss rounds total, current round, top cut size, timestamps).
-- **Tournament Entries** — stores player entries per tournament with stats (username, seed, wins, losses, byes, points given/received, is eliminated).
-- **Matches** — stores match results and progression data (tournament ID, stage, round number, bracket slot, players, winner, scores, completion status).
+---
 
-### Storage & Query Patterns
-- Tournament snapshots (summary, players, standings, matches) are stored and queried for client broadcasts.
-- Matches are persisted with stage (`Swiss`, `TopCut`, `ThirdPlace`) to track progression through Swiss rounds then top cut bracket.
-- Standings are calculated from player records (wins, losses, points given/received, point differential).
+## Intent
 
-## Implemented vs. Planned (Including Step 5)
+Run a local event without accounts, cloud, or a separate database server:
 
-### Completed Work
-- [x] Fix template build errors (`Program.cs` missing `Endpoints` namespace, `CampaignSocketService.cs` missing `Models` / `Match` and `volatile` type rules).
-- [x] Confirm working socket connection between server and client.
-- [x] Serve Angular 21 build output from ASP.NET Core.
-- [x] Implement tournament creation, match result recording, Swiss pairing, standings calculation, and single-elimination bracket progression.
-- [x] Expose endpoints/queries for active tournament progress and past tournaments.
+- Create a named tournament with a roster of bladers.
+- Choose Swiss-only, Swiss then top cut, or direct single elimination.
+- Edit an in-progress event: name, remaining Swiss rounds, top-cut size, 3rd-place flag.
+- Drop a blader (unfinished opponent receives a bye) or swap a roster slot for a substitute.
+- Record match scores as they happen; the server owns winners, standings, career stats, and automatic round advancement.
+- Keep everything on disk so the event can be resumed after a restart.
 
-### Step 5 Implementation Notes
-The Angular client already sends `record-match-result` requests to the server. The following work remains:
+The product is a **match organizer**, not a streaming overlay. Manage Players is the player directory: register bladers with username and display name, optionally a photo, then add or change the photo later. Manage Tournament only adds already-registered players to a roster. Tournament History is a nav tab only. The server still find-or-creates by username when starting or swapping, so older clients keep working.
 
-- **Server-side handling** of `record-match-result` requests in `Program.cs` and `TournamentStoreService.cs`.
-- **Contract tightening** — verify all socket message types are properly handled with appropriate validation and error responses.
-- **End-to-end testing** — ensure full round-trip persistence for match results, tournament state updates, and WebSocket broadcasts.
+---
 
-### Planned Features (Step 5)
-- End-to-end `record-match-result` round-trip persistence (sending match results to server and receiving confirmation via socket events).
-- Remaining UI/route polish for manage-players page.
-- Any remaining bracket/standings view refinements.
+## Features
 
-## Database Notes & Repository Structure
+**Formats** (decided by `swissRoundsTotal` and `topCutSize`):
 
-### SQLite Setup
-The server uses SQLite for persistence (configured in `DatabaseInitializer.cs`). The initializer ensures required columns exist, including the `include_third_place_match` column on tournaments table.
+| Swiss rounds | Top cut | Resulting format |
+| --- | --- | --- |
+| `> 0` | `0` | Swiss only |
+| `> 0` | `≥ 2` | Swiss, then single-elim top cut of that size |
+| `0` | `= player count` | Direct single elimination of the whole field |
 
-### How To Run
-## Build Client
-cd client
-npm install
-ng build
+If the requested top-cut size is larger than the roster, both client and server coerce the event into direct elimination.
 
-## Run Server
-cd server/BeybladeTournamentServer
-dotnet run --project BeybladeTournamentServer.csproj
+**Swiss**
 
-### Directory Tree
+- Round 1 pairs by seed (first half vs second half). An odd field gives a bye to the last seed.
+- Later rounds pair by record (wins, then fewer losses, then point differential, then points given, then seed), avoiding rematches when possible.
+- **Automatic byes:** odd Swiss fields, empty knockout slots, a drop that leaves an opponent without a match, and a dropped knockout winner. The server completes those rows immediately (`wins` + `byes`, no score entry). The Swiss table shows a BYE badge and hides edit.
+- When the last unfinished match of a Swiss round is recorded (or becomes a bye after a drop), the server pairs the next Swiss round in the same transaction and returns it on that `tournament-state`.
+
+**Top cut**
+
+- Seeds into the next power-of-two bracket from final Swiss standings (same order as the standings table). Empty slots become byes opposite high seeds. Players outside the cut are marked eliminated.
+- The 3rd-place playoff flag `includeThirdPlaceMatch` is stored on the tournament and honored when the final is generated: a `ThirdPlace` match is created from the two semifinal losers.
+- Finishing the last Swiss round automatically starts top cut when `topCutSize >= 2`. Swiss-only events (`topCutSize = 0`) are marked `Completed` instead.
+- Completing a knockout round automatically seeds the next bracket round. Completing the final (and 3rd-place, if any) marks the tournament `Completed`.
+
+**Scoring**
+
+- Ties are rejected. Winner is the higher point total.
+- Optional 3/2/1-point finish counts must sum to that player's points when provided; they are standings tie-breakers.
+- Recording a result again applies deltas so a corrected score does not double-count.
+
+**Standings order:** not dropped → not eliminated → wins → 3-pt finishes → 2-pt finishes → 1-pt finishes → point differential → points given → seed.
+
+**What is live on `/ws` today:** start a tournament, list active events, load a snapshot, record a match (which auto-advances the event), generate the next round (recovery), update settings, drop a player, swap a player, list players, create a player (photo optional), update a player’s display name or photo.
+
+**Contracted but not dispatched:** past tournaments, `get-next-match`. The socket loop replies on the calling connection only; it does not broadcast `tournament-changed` to other browsers. The Bracket UI does not send `generate-next-round` — pairing happens on the server when a round completes. Profile pictures are uploaded over HTTP (`POST /api/uploads/profile-picture`), not `/ws`.
+
+---
+
+## Architecture
+
+```
+Browser  --HTTP-->  ASP.NET static files (Angular SPA in server/www/browser)
+Browser  --WS /ws-->  Program.cs
+                        │
+                        ▼
+                 TournamentStoreService          ← thin facade used by the socket handler
+                        │
+        ┌───────────────┼───────────────┬──────────────────┬──────────────┐
+        ▼               ▼               ▼                  ▼              ▼
+ TournamentQuery   TournamentLifecycle  MatchResult   RoundProgression  TournamentEdit
+ Service           Service              Service       Service           Service
+        │               │               │                  │               │
+        └───────────────┴───────────────┴────────┬─────────┴───────────────┘
+                                ▼
+                       TournamentDbAccess  →  SQLite  beyblade.db
+                                ▲
+                                │
+                       PlayerDirectoryService   ← get / create / update players
+                                ▲
+                                │
+                       TournamentLogic
+                         ├─ TournamentFormatPlanner
+                         ├─ SwissPairingEngine
+                         └─ SingleEliminationBracketEngine
+```
+
+`Program.cs` is the composition root: it registers those services as singletons, runs `DatabaseInitializer` on startup, maps `/ws`, and serves the SPA. There is no MVC/API controller layer. `Endpoints/` is empty.
+
+JSON contracts live in `server/BeybladeTournamentServer/SocketMessage/`. After each server build, `scripts/generate-socket-ts.mjs` rewrites them into `client/src/generated/socket-message/index.ts`. The client has no separate model folder.
+
+```
+bb_t_m/
+├── client/                            Angular 22 SPA
+│   ├── src/app/                       shell, routes, connection badge
+│   ├── src/components/pages/          Bracket, Manage Tournament, Manage Players
+│   ├── src/services/                  WebSocket, tournament facade, player directory
+│   └── src/generated/socket-message/  TypeScript contracts (generated)
+├── server/
+│   ├── BeybladeTournamentServer/      runnable host
+│   │   ├── Program.cs                 /ws + static files
+│   │   ├── Data/                      SQLite schema
+│   │   ├── Services/                  persistence, pairing, scoring
+│   │   └── SocketMessage/             protocol source of truth
+│   └── www/                           Angular build output
+└── db/init.sql                        leftover MySQL sketch; not used at runtime
+```
+
+---
+
+## Socket communication
+
+Every frame is a `SocketEnvelope<T>` serialized with **camelCase** names:
+
+```json
+{
+  "type": "start-tournament",
+  "requestId": null,
+  "payload": { }
+}
+```
+
+`type` selects the handler. `requestId` is optional and echoed on the reply so a client can correlate in-flight calls. `payload` is the message-specific record.
+
+The client always opens `ws(s)://{page host}/ws`. When the SPA is served by .NET that is port 5000. When `ng serve` is used, `client/proxy.conf.json` upgrades `/ws` to `http://127.0.0.1:5000`. `WebSocketService` reconnects every 3 seconds after a drop.
+
+### Implemented exchange
+
+| Client → server | Server → client | What happens |
+| --- | --- | --- |
+| `get-active-tournaments` | `active-tournaments-loaded` | Snapshots of every tournament whose status is not `Completed` |
+| `get-tournament` | `tournament-state` | One `TournamentSnapshot` (summary, players, standings, matches) |
+| `start-tournament` | `tournament-created` | Find-or-create players, insert entries, pair round 1 or the opening bracket |
+| `update-tournament` | `tournament-state` | Rename; raise/lower Swiss (not below generated rounds); change top cut / 3rd-place while still in Swiss |
+| `drop-tournament-player` | `tournament-state` | Mark the entry dropped; convert any unfinished match to a bye for the opponent |
+| `swap-tournament-player` | `tournament-state` | Substitute a different player onto the same `entryId` |
+| `record-match-result` | `tournament-state` | Persist scores, winner, finish counts, entry + lifetime stats |
+| `generate-next-round` | `tournament-state` | Pair the next Swiss round (current round must be complete; dropped players are skipped) |
+| `get-players` | `players-loaded` | Player directory with lifetime records; optional username/display search |
+| `update-player` | `player-updated` | Change display name / profile picture; username is not editable |
+| `create-player` | `player-created` | Insert a player. `profilePictureUrl` may be `null`; add or change the photo later with `update-player` |
+
+Unknown `type` → `error` with code `UNSUPPORTED_MESSAGE_TYPE`. Other codes include `VALIDATION_ERROR`, `INVALID_STATE`, `NOT_FOUND`, `INVALID_JSON`, `INVALID_PAYLOAD`, `INTERNAL_ERROR`. Error payload shape:
+
+```json
+{ "type": "error", "requestId": null, "payload": { "code": "…", "message": "…", "details": null } }
+```
+
+### Snapshot shape
+
+`TournamentSnapshot` is the document both pages render:
+
+- `tournament` — id, name, status (`Swiss` / `TopCut` / `Completed`), Swiss/top-cut settings, 3rd-place flag, player count
+- `players` — entry id, player id, username, display name, seed, eliminated flag, dropped flag
+- `standings` — rank plus W/L/byes/points/finishes
+- `matches` — stage, round, slot, both sides (player2 null = bye), scores, winner, completed flag
+
+Declared in the contract but not handled in `Program.cs`: `get-past-tournaments`, `get-next-match`. `tournament-changed` is documented as a broadcast; nothing currently sends it.
+
+---
+
+## Database structure
+
+Connection string: `ConnectionStrings:TournamentDb` (default `Data Source=beyblade.db`). The file is created next to the process working directory — typically `server/BeybladeTournamentServer/beyblade.db`. Schema is applied by `DatabaseInitializer` on startup (`CREATE TABLE IF NOT EXISTS` plus additive `ALTER TABLE` for older files). `db/init.sql` is unused MySQL.
+
+Foreign keys are enabled (`PRAGMA foreign_keys = ON`) on every connection.
+
+```
+players 1───N tournament_entries N───1 tournaments
+   │                  │                     │
+   │                  └───────────┐         │
+   │                              ▼         ▼
+   └──1 player_lifetime_stats   matches (player1 / player2 / winner → entries)
+```
+
+**`players`** — identity reused across events.
+
+| Column | Notes |
+| --- | --- |
+| `id` | INTEGER PK |
+| `username` | UNIQUE, stored lowercase, 1–32 chars `[a-z0-9_.-]` |
+| `display_name` | 1–32 chars `[A-Za-z0-9 _.-]`; editable via `update-player` |
+| `profile_picture_url` | TEXT NULL. Optional at create. Path under `/uploads/profiles/` after HTTP upload; `null` means initials-only until a photo is added |
+| `created_at` | TEXT timestamp |
+
+**`tournaments`** — one event.
+
+| Column | Notes |
+| --- | --- |
+| `id` | INTEGER PK |
+| `name` | Event title |
+| `status` | `Swiss`, `TopCut`, or `Completed` |
+| `swiss_rounds_total` | `0` means direct elimination |
+| `current_round` | Swiss round counter |
+| `top_cut_size` | `0` means Swiss-only |
+| `include_third_place_match` | INTEGER 0/1; set from create/edit payloads |
+| `created_at` / `completed_at` | TEXT; `completed_at` nullable |
+
+**`tournament_entries`** — a player's record *in this event*. Unique `(tournament_id, player_id)`.
+
+| Column | Notes |
+| --- | --- |
+| `id` | INTEGER PK (this is `entryId` on the wire) |
+| `tournament_id` / `player_id` | FKs, `ON DELETE CASCADE` |
+| `seed` | 1-based order of registration |
+| `wins` / `losses` / `byes` | Match record |
+| `points_given` / `points_received` | Burst points scored / conceded |
+| `three_point_finishes` / `two_point_finishes` / `one_point_finishes` | Tie-breakers |
+| `is_eliminated` | Set on knockout-stage losses |
+| `is_dropped` | Mid-event withdrawal; skipped by later Swiss pairing |
+
+**`matches`** — one pairing in Swiss or top cut.
+
+| Column | Notes |
+| --- | --- |
+| `id` | INTEGER PK |
+| `tournament_id` | FK cascade |
+| `stage` | `Swiss`, `TopCut`, `ThirdPlace`, … |
+| `round_number` / `bracket_slot` | Pairing identity inside the stage |
+| `player1_entry_id` | Required |
+| `player2_entry_id` | NULL for a bye |
+| `winner_entry_id` | NULL until completed (byes set immediately) |
+| `player1_points` / `player2_points` | Burst totals |
+| `player*_three/two/one_point_finishes` | Optional finish breakdown |
+| `is_completed` / `completed_at` | Bye rows are inserted already complete |
+
+**`player_lifetime_stats`** — career totals keyed by `player_id`. Updated when a match is recorded or a bye is granted. Also tracks `three/two/one_point_lost` (finishes conceded), which are not currently exposed on the snapshot.
+
+---
+
+## Running from the repository root
+
+Prerequisites: **Node.js 20+** and the **.NET 10 SDK**.
+
+```bash
+npm run client:install
+npm start                 # ng build → server/www, then dotnet run on :5000
+```
+
+Open **http://localhost:5000**.
+
+Live reload uses two processes: `npm run server:run` (API + `/ws` on :5000) and `npm run client:start` (`ng serve` on :4200, proxies `/ws`). Root `package.json` also defines `client:build`, `client:watch`, `server:build`, and `build`.
+
+Working directory matters for the server: `Angular:BuildPath` is `../www/browser` and SQLite is relative to CWD. `dotnet run --project … --no-launch-profile` uses the csproj directory, which is what you want. The `http` launch profile still lists port 5080; root scripts pass `--no-launch-profile` so only **5000** is used.

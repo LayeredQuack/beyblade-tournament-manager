@@ -1,37 +1,83 @@
-import { Component, computed, inject, OnInit, signal } from '@angular/core';
+import { Component, computed, effect, inject, OnInit, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
 import { NgbAlertModule } from '@ng-bootstrap/ng-bootstrap';
-import { TournamentSetupPlayer } from '../../../generated/socket-message';
-import { TournamentService } from '../../../services/tournament-service';
 import {
-  validatePlayerList,
-  validatePlayerName,
-} from '../../../utils/username-validation';
-import { ActiveTournamentSelectorComponent } from '../../shared/active-tournament-selector.component';
+  TournamentPlayer,
+  TournamentSnapshot,
+} from '../../../generated/socket-message';
+import { PlayerService } from '../../../services/player-service';
+import { TournamentService } from '../../../services/tournament-service';
+import { validatePlayerList } from '../../../utils/username-validation';
+import {
+  PickerPlayer,
+  PlayerPickerComponent,
+} from '../../shared/player-picker.component';
+import { PlayerAvatarComponent } from '../../shared/player-avatar.component';
+
+type ManageMode = 'create' | 'edit';
+
+interface RosterDraftPlayer {
+  playerId: number;
+  username: string;
+  displayName: string;
+  profilePictureUrl: string | null;
+}
 
 @Component({
   selector: 'app-manage-tournament',
   standalone: true,
-  imports: [CommonModule, FormsModule, NgbAlertModule, ActiveTournamentSelectorComponent],
+  imports: [
+    CommonModule,
+    FormsModule,
+    NgbAlertModule,
+    RouterLink,
+    PlayerPickerComponent,
+    PlayerAvatarComponent,
+  ],
   templateUrl: './manage-tournament.component.html',
   styleUrl: './manage-tournament.component.less'
 })
 export class ManageTournamentComponent implements OnInit {
   private readonly tournamentService = inject(TournamentService);
+  private readonly playerService = inject(PlayerService);
+
+  protected readonly mode = signal<ManageMode>('create');
 
   protected readonly tournamentName = signal('Local Beyblade Tournament');
   protected readonly swissRounds = signal(4);
   protected readonly topCutSize = signal(8);
   protected readonly includeThirdPlaceMatch = signal(false);
 
-  protected readonly newUsername = signal('');
-  protected readonly newDisplayName = signal('');
-  protected readonly players = signal<TournamentSetupPlayer[]>([]);
+  protected readonly players = signal<RosterDraftPlayer[]>([]);
+
+  protected readonly swapEntryId = signal<number | null>(null);
+  protected readonly swapCandidate = signal<PickerPlayer | null>(null);
+
+  protected readonly directory = computed<PickerPlayer[]>(() =>
+    this.playerService.players().map((row) => ({
+      playerId: row.player.id,
+      username: row.player.username,
+      displayName: row.player.displayName,
+      profilePictureUrl: row.player.profilePictureUrl,
+    }))
+  );
+
+  protected readonly rosterUsernames = computed(() =>
+    this.players().map((player) => player.username)
+  );
+
+  protected readonly activeRosterUsernames = computed(() =>
+    this.rosterPlayers()
+      .filter((player) => !player.isDropped)
+      .map((player) => player.username)
+  );
 
   protected readonly activeTournaments = this.tournamentService.activeTournaments;
   protected readonly selectedTournamentId = this.tournamentService.selectedTournamentId;
+  protected readonly currentTournament = this.tournamentService.currentTournament;
 
   protected readonly isConnected = computed(
     () => this.tournamentService.connectionStatus() === 'connected'
@@ -40,16 +86,56 @@ export class ManageTournamentComponent implements OnInit {
   protected readonly errorMessage = signal<string | null>(null);
   protected readonly statusMessage = signal<string | null>(null);
 
+  protected readonly isCreate = computed(() => this.mode() === 'create');
+  protected readonly isEdit = computed(() => this.mode() === 'edit');
+
+  protected readonly selectedSummary = computed(() => {
+    const id = this.selectedTournamentId();
+    return this.activeTournaments().find((t) => t.id === id) ?? this.currentTournament()?.tournament ?? null;
+  });
+
+  protected readonly rosterPlayers = computed<TournamentPlayer[]>(() => {
+    const snap = this.currentTournament();
+    if (!snap || this.selectedTournamentId() !== snap.tournament.id) {
+      return [];
+    }
+    return [...snap.players].sort((a, b) => a.seed - b.seed);
+  });
+
+  protected readonly activeRosterCount = computed(
+    () => this.rosterPlayers().filter((p) => !p.isDropped).length
+  );
+
+  protected readonly settingsLocked = computed(() => {
+    const status = this.currentTournament()?.tournament.status;
+    return this.isEdit() && (status === 'TopCut' || status === 'Completed');
+  });
+
+  protected readonly minSwissRounds = computed(() => {
+    const info = this.currentTournament()?.tournament;
+    if (!info || this.isCreate()) {
+      return 0;
+    }
+    if (info.status !== 'Swiss') {
+      return info.swissRoundsTotal;
+    }
+    if (info.swissRoundsTotal === 0) {
+      return 0;
+    }
+    return Math.max(info.currentRound, 1);
+  });
+
   protected readonly formatSummary = computed(() => {
     const swiss = Number(this.swissRounds());
     const topCut = Number(this.topCutSize());
-    const count = this.players().length;
+    const count = this.isCreate() ? this.players().length : this.activeRosterCount();
+    const third = this.includeThirdPlaceMatch() ? ' + 3rd Place' : '';
 
     if (swiss === 0) {
-      return `Direct Single Elimination (${count} bracket slots${this.includeThirdPlaceMatch() ? ' + 3rd Place' : ''})`;
+      return `Direct Single Elimination (${count} bracket slots${third})`;
     }
     if (topCut >= 2) {
-      return `Swiss (${swiss} rounds) -> Top ${topCut} Cut${this.includeThirdPlaceMatch() ? ' + 3rd Place' : ''}`;
+      return `Swiss (${swiss} rounds) -> Top ${topCut} Cut${third}`;
     }
     return `Swiss Only (${swiss} rounds)`;
   });
@@ -59,7 +145,7 @@ export class ManageTournamentComponent implements OnInit {
     const topCut = Number(this.topCutSize());
     const playerCount = this.players().length;
 
-    if (!this.isConnected() || this.isSubmitting()) {
+    if (!this.isCreate() || !this.isConnected() || this.isSubmitting()) {
       return false;
     }
     if (!this.tournamentName().trim() || swiss < 0 || topCut < 0 || playerCount < 2) {
@@ -69,6 +155,24 @@ export class ManageTournamentComponent implements OnInit {
       return false;
     }
     if (swiss > 0 && topCut === 1) {
+      return false;
+    }
+    return true;
+  });
+
+  protected readonly canSave = computed(() => {
+    if (!this.isEdit() || !this.isConnected() || this.isSubmitting()) {
+      return false;
+    }
+    if (!this.selectedTournamentId() || !this.tournamentName().trim()) {
+      return false;
+    }
+    const swiss = Number(this.swissRounds());
+    const topCut = Number(this.topCutSize());
+    if (swiss < this.minSwissRounds() || topCut < 0 || topCut === 1) {
+      return false;
+    }
+    if (!this.settingsLocked() && topCut > this.activeRosterCount()) {
       return false;
     }
     return true;
@@ -91,24 +195,64 @@ export class ManageTournamentComponent implements OnInit {
         this.isSubmitting.set(false);
         this.errorMessage.set(message);
       });
+
+    effect(() => {
+      if (this.mode() !== 'edit') {
+        return;
+      }
+      const snap = this.currentTournament();
+      this.applySnapshot(snap);
+    });
   }
 
   ngOnInit(): void {
     this.tournamentService.connect();
+    this.playerService.connect();
     if (this.isConnected()) {
       this.tournamentService.requestActiveTournaments();
+      this.playerService.requestPlayers();
     }
   }
 
-  protected selectTournament(idValue: number | null): void {
-    this.tournamentService.selectTournament(idValue);
+  protected setMode(next: ManageMode): void {
+    if (this.mode() === next) {
+      return;
+    }
+
+    this.mode.set(next);
+    this.swapEntryId.set(null);
+    this.errorMessage.set(null);
+    this.statusMessage.set(null);
+
+    if (next === 'create') {
+      this.resetCreateForm();
+      return;
+    }
+
+    const existingId = this.selectedTournamentId() ?? this.activeTournaments()[0]?.id ?? null;
+    if (existingId) {
+      this.tournamentService.selectTournament(existingId);
+    } else {
+      this.tournamentService.selectTournament(null);
+    }
+  }
+
+  protected selectTournament(idValue: string | number | null): void {
+    const parsed = Number(idValue);
+    const id = Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+    this.swapEntryId.set(null);
+    this.tournamentService.selectTournament(id);
   }
 
   protected onTopCutChange(value: number): void {
-    const nextTopCut = Math.max(0, Number(value));
-    const playerCount = this.players().length;
+    if (this.settingsLocked()) {
+      return;
+    }
 
-    if (playerCount >= 2 && nextTopCut > playerCount) {
+    const nextTopCut = Math.max(0, Number(value));
+    const playerCount = this.isCreate() ? this.players().length : this.activeRosterCount();
+
+    if (this.isCreate() && playerCount >= 2 && nextTopCut > playerCount) {
       this.swissRounds.set(0);
       this.topCutSize.set(playerCount);
       this.statusMessage.set(
@@ -120,44 +264,36 @@ export class ManageTournamentComponent implements OnInit {
     this.topCutSize.set(nextTopCut);
   }
 
+  protected onSwissChange(value: number): void {
+    if (this.settingsLocked()) {
+      return;
+    }
+    const next = Math.max(this.isEdit() ? this.minSwissRounds() : 0, Number(value));
+    this.swissRounds.set(next);
+  }
+
   protected applyDirectEliminationDefaults(): void {
+    if (this.isEdit()) {
+      return;
+    }
     this.swissRounds.set(0);
     this.topCutSize.set(Math.max(2, this.players().length));
   }
 
-  protected addPlayer(): void {
-    const userCheck = validatePlayerName(this.newUsername());
-    if (!userCheck.valid) {
-      this.errorMessage.set(userCheck.error ?? 'Please enter a valid player username.');
-      return;
-    }
-
-    const cleanUsername = userCheck.value.toLowerCase();
-    const rawDisplay = this.newDisplayName().trim();
-    const displayCheck = validatePlayerName(rawDisplay || cleanUsername);
-    if (!displayCheck.valid) {
-      this.errorMessage.set(displayCheck.error ?? 'Please enter a valid display name.');
-      return;
-    }
-
-    const exists = this.players().some((p) => p.username === cleanUsername);
+  protected addPlayer(player: PickerPlayer): void {
+    const exists = this.players().some((p) => p.username === player.username);
     if (exists) {
-      this.errorMessage.set(`Player "${cleanUsername}" is already in the roster.`);
+      this.errorMessage.set(`Player "${player.username}" is already in the roster.`);
       return;
     }
 
-    const updated = [
-      ...this.players(),
-      { username: cleanUsername, displayName: displayCheck.value }
-    ];
+    const updated = [...this.players(), player];
     this.players.set(updated);
 
     if (Number(this.swissRounds()) === 0) {
       this.topCutSize.set(updated.length);
     }
 
-    this.newUsername.set('');
-    this.newDisplayName.set('');
     this.errorMessage.set(null);
   }
 
@@ -178,11 +314,6 @@ export class ManageTournamentComponent implements OnInit {
       return;
     }
 
-    if (!this.tournamentName().trim()) {
-      this.errorMessage.set('Tournament name cannot be empty.');
-      return;
-    }
-
     const rosterError = validatePlayerList(this.players());
     if (rosterError) {
       this.errorMessage.set(rosterError);
@@ -197,6 +328,7 @@ export class ManageTournamentComponent implements OnInit {
       name: this.tournamentName(),
       swissRoundsTotal: this.swissRounds(),
       topCutSize: this.topCutSize(),
+      includeThirdPlaceMatch: this.includeThirdPlaceMatch(),
       players: this.players().map((p) => ({
         username: p.username,
         displayName: p.displayName,
@@ -210,5 +342,122 @@ export class ManageTournamentComponent implements OnInit {
 
     this.swissRounds.set(sent.swissRoundsTotal);
     this.topCutSize.set(sent.topCutSize);
+  }
+
+  protected saveTournament(): void {
+    const tournamentId = this.selectedTournamentId();
+    if (!this.canSave() || tournamentId === null) {
+      this.errorMessage.set('Select an active tournament and check the format settings.');
+      return;
+    }
+
+    this.isSubmitting.set(true);
+    this.errorMessage.set(null);
+    this.statusMessage.set(null);
+
+    const sent = this.tournamentService.updateTournament({
+      tournamentId,
+      name: this.tournamentName(),
+      swissRoundsTotal: this.swissRounds(),
+      topCutSize: this.topCutSize(),
+      includeThirdPlaceMatch: this.includeThirdPlaceMatch(),
+    });
+
+    if (!sent) {
+      this.isSubmitting.set(false);
+      return;
+    }
+
+    this.statusMessage.set('Saving tournament settings…');
+  }
+
+  protected dropPlayer(player: TournamentPlayer): void {
+    const tournamentId = this.selectedTournamentId();
+    if (tournamentId === null || player.isDropped) {
+      return;
+    }
+
+    this.isSubmitting.set(true);
+    this.errorMessage.set(null);
+    this.statusMessage.set(null);
+    this.swapEntryId.set(null);
+
+    const sent = this.tournamentService.dropTournamentPlayer(tournamentId, player.entryId);
+    if (!sent) {
+      this.isSubmitting.set(false);
+      return;
+    }
+
+    this.statusMessage.set(
+      `Dropping ${player.displayName}. If they have an unfinished match, the opponent receives a bye.`
+    );
+  }
+
+  protected beginSwap(player: TournamentPlayer): void {
+    if (player.isDropped) {
+      return;
+    }
+    this.swapEntryId.set(player.entryId);
+    this.swapCandidate.set(null);
+    this.errorMessage.set(null);
+  }
+
+  protected cancelSwap(): void {
+    this.swapEntryId.set(null);
+    this.swapCandidate.set(null);
+  }
+
+  protected chooseSwapCandidate(candidate: PickerPlayer): void {
+    this.swapCandidate.set(candidate);
+  }
+
+  protected confirmSwap(player: TournamentPlayer): void {
+    const tournamentId = this.selectedTournamentId();
+    const replacement = this.swapCandidate();
+    if (tournamentId === null || replacement === null) {
+      this.errorMessage.set('Pick a registered blader to swap in.');
+      return;
+    }
+
+    this.isSubmitting.set(true);
+    this.errorMessage.set(null);
+    this.statusMessage.set(null);
+
+    const sent = this.tournamentService.swapTournamentPlayer({
+      tournamentId,
+      entryId: player.entryId,
+      username: replacement.username,
+      displayName: replacement.displayName,
+    });
+
+    if (!sent) {
+      this.isSubmitting.set(false);
+      return;
+    }
+
+    this.statusMessage.set(`Swapping ${player.displayName} for ${replacement.displayName}…`);
+    this.cancelSwap();
+  }
+
+  private applySnapshot(snap: TournamentSnapshot | null): void {
+    if (!snap) {
+      return;
+    }
+
+    const info = snap.tournament;
+    this.tournamentName.set(info.name);
+    this.swissRounds.set(info.swissRoundsTotal);
+    this.topCutSize.set(info.topCutSize);
+    this.includeThirdPlaceMatch.set(Boolean(info.includeThirdPlaceMatch));
+    this.isSubmitting.set(false);
+  }
+
+  private resetCreateForm(): void {
+    this.tournamentName.set('Local Beyblade Tournament');
+    this.swissRounds.set(4);
+    this.topCutSize.set(8);
+    this.includeThirdPlaceMatch.set(false);
+    this.players.set([]);
+    this.swapCandidate.set(null);
   }
 }

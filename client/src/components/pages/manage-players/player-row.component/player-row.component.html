@@ -1,0 +1,92 @@
+<td>
+  <app-player-avatar [url]="isEditing() ? draftPreviewUrl() : item().player.profilePictureUrl"
+    [name]="isEditing() ? draftDisplayName() : item().player.displayName" />
+</td>
+
+<td class="text-secondary">{{ item().player.id }}</td>
+
+<td>
+  <span class="fw-medium">{{ item().player.username }}</span>
+</td>
+
+<td>
+  @if (isEditing()) {
+  <div>
+    <input type="text" class="form-control form-control-sm arena-input" maxlength="32" aria-label="Display name"
+      [class.is-invalid]="!!editError()" [ngModel]="draftDisplayName()"
+      (ngModelChange)="draftDisplayName.set($event)" />
+
+    <input #fileInput type="file" class="visually-hidden" accept="image/jpeg,image/png,image/webp,image/gif"
+      aria-label="Profile picture" (change)="onFileChange($event)" />
+
+    <div class="photo-actions mt-2">
+      <button type="button" class="btn btn-outline-info btn-sm" (click)="fileInput.click()">
+        {{ draftPreviewUrl() ? 'Change photo' : 'Add photo' }}
+      </button>
+      @if (draftPreviewUrl()) {
+      <button type="button" class="btn btn-outline-secondary btn-sm" (click)="clearPicture(fileInput)">
+        Remove photo
+      </button>
+      } @else {
+      <span class="text-secondary small">Optional — initials stay until a photo is added.</span>
+      }
+    </div>
+
+    @if (editError(); as err) {
+    <div class="invalid-feedback d-block">{{ err }}</div>
+    }
+  </div>
+  } @else {
+  <span>{{ item().player.displayName }}</span>
+  }
+</td>
+
+<td class="text-center">
+  {{ item().record.tournamentsPlayed }}
+</td>
+
+<td class="text-center">
+  {{ item().record.tournamentsWon }}
+</td>
+
+<td class="text-center">
+  {{ item().record.matchWins }}
+</td>
+
+<td class="text-center">
+  {{ item().record.matchLosses }}
+</td>
+
+<td class="text-center">
+  {{ item().record.byes }}
+</td>
+
+<td class="text-center">
+  {{ item().record.pointsGiven }}
+</td>
+
+<td class="text-center">
+  {{ item().record.pointsReceived }}
+</td>
+
+<td class="small text-secondary text-nowrap">
+  {{ item().player.createdAt | date:'yyyy-MM-dd HH:mm' }}
+</td>
+
+<td class="text-end">
+  @if (isEditing()) {
+  <div class="d-inline-flex gap-1">
+    <button type="button" class="btn btn-success btn-sm fw-semibold" [disabled]="isSaving()" (click)="onSave()">
+      {{ isSaving() ? '…' : 'SAVE' }}
+    </button>
+    <button type="button" class="btn btn-outline-secondary btn-sm" [disabled]="isSaving()" (click)="onCancel()">
+      CANCEL
+    </button>
+  </div>
+  } @else {
+  <button type="button" class="btn btn-outline-light btn-sm" title="Edit display name and photo"
+    aria-label="Edit {{ item().player.username }}" (click)="enterEdit()">
+    📝
+  </button>
+  }
+</td>

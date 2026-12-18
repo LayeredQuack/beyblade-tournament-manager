@@ -35,6 +35,9 @@ export const TournamentChangeTypeValues = {
   roundGenerated: 'round-generated',
   topCutStarted: 'top-cut-started',
   tournamentCompleted: 'tournament-completed',
+  tournamentUpdated: 'tournament-updated',
+  playerDropped: 'player-dropped',
+  playerSwapped: 'player-swapped',
 } as const;
 
 export type TournamentChangeTypeValuesValue = (typeof TournamentChangeTypeValues)[keyof typeof TournamentChangeTypeValues];
@@ -50,6 +53,9 @@ export const SocketMessageTypes = {
   recordMatchResult: 'record-match-result',
   getNextMatch: 'get-next-match',
   generateNextRound: 'generate-next-round',
+  updateTournament: 'update-tournament',
+  dropTournamentPlayer: 'drop-tournament-player',
+  swapTournamentPlayer: 'swap-tournament-player',
   tournamentCreated: 'tournament-created',
   tournamentState: 'tournament-state',
   playersLoaded: 'players-loaded',
@@ -93,14 +99,6 @@ export interface SocketEnvelope<TPayload> {
   payload: TPayload;
 }
 
-export interface CreatedTournamentResult {
-  tournamentId: number;
-  tournamentName: string;
-  swissRounds: number;
-  topCutSize: number;
-  playerCount: number;
-}
-
 export interface TournamentSetupPlayer {
   username: string;
   displayName: string;
@@ -111,6 +109,7 @@ export interface StartTournamentRequestPayload {
   swissRoundsTotal: number;
   topCutSize: number;
   players: TournamentSetupPlayer[];
+  includeThirdPlaceMatch: boolean;
 }
 
 export interface GetPlayersRequestPayload {
@@ -168,6 +167,26 @@ export interface GenerateNextRoundRequestPayload {
   tournamentId: number;
 }
 
+export interface UpdateTournamentRequestPayload {
+  tournamentId: number;
+  name: string;
+  swissRoundsTotal: number;
+  topCutSize: number;
+  includeThirdPlaceMatch: boolean;
+}
+
+export interface DropTournamentPlayerRequestPayload {
+  tournamentId: number;
+  entryId: number;
+}
+
+export interface SwapTournamentPlayerRequestPayload {
+  tournamentId: number;
+  entryId: number;
+  username: string;
+  displayName: string;
+}
+
 export interface PlayersLoadedResponsePayload {
   players: PlayerListItem[];
   totalCount: number;
@@ -188,6 +207,14 @@ export interface PastTournamentsLoadedResponsePayload {
 
 export interface ActiveTournamentsLoadedResponsePayload {
   tournaments: TournamentSnapshot[];
+}
+
+export interface CreatedTournamentResult {
+  tournamentId: number;
+  tournamentName: string;
+  swissRounds: number;
+  topCutSize: number;
+  playerCount: number;
 }
 
 export interface TournamentStateResponsePayload {
@@ -221,6 +248,7 @@ export interface TournamentSummary {
   playerCount: number;
   createdAt: string;
   completedAt: string | null;
+  includeThirdPlaceMatch: boolean;
 }
 
 export interface TournamentPlayer {
@@ -231,6 +259,7 @@ export interface TournamentPlayer {
   profilePictureUrl: string | null;
   seed: number;
   isEliminated: boolean;
+  isDropped: boolean;
 }
 
 export interface TournamentStanding {

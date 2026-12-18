@@ -36,7 +36,20 @@ public sealed record ActiveTournamentsLoadedResponsePayload(
     IReadOnlyList<TournamentSnapshot> Tournaments);
 
 /// <summary>
-/// Payload for: tournament-created and tournament-state
+/// Payload for: tournament-created
+///
+/// Compact create acknowledgement. The client follows up with get-tournament
+/// for the full snapshot.
+/// </summary>
+public sealed record CreatedTournamentResult(
+    int TournamentId,
+    string TournamentName,
+    int SwissRounds,
+    int TopCutSize,
+    int PlayerCount);
+
+/// <summary>
+/// Payload for: tournament-state
 /// </summary>
 public sealed record TournamentStateResponsePayload(
     TournamentSnapshot Tournament);

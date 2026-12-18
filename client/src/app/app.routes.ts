@@ -12,11 +12,11 @@ export const routes: Routes = [
     loadComponent: () =>
       import('../components/pages/manage-tournament/manage-tournament.component').then((m) => m.ManageTournamentComponent)
   },
-  // {
-  //   path: 'manage-players',
-  //   loadComponent: () =>
-  //     import('./pages/manage-players-page.component').then((m) => m.ManagePlayersPageComponent)
-  // },
+  {
+    path: 'manage-players',
+    loadComponent: () =>
+      import('../components/pages/manage-players/manage-players.component').then((m) => m.ManagePlayersComponent)
+  },
   // {
   //   path: 'history',
   //   loadComponent: () =>

@@ -12,7 +12,8 @@ public sealed record TournamentPlayerState(
     int Byes,
     int PointsGiven,
     int PointsReceived,
-    bool IsEliminated)
+    bool IsEliminated,
+    bool IsDropped = false)
 {
     public int PointDifferential => PointsGiven - PointsReceived;
 }

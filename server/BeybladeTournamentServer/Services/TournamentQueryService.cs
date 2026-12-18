@@ -62,7 +62,8 @@ public sealed class TournamentQueryService
                 t.swiss_rounds_total,
                 t.current_round,
                 t.top_cut_size,
-                COUNT(te.id) AS player_count
+                COUNT(te.id) AS player_count,
+                t.include_third_place_match
             FROM tournaments t
             LEFT JOIN tournament_entries te ON te.tournament_id = t.id
             WHERE t.id = @tournamentId
@@ -85,7 +86,8 @@ public sealed class TournamentQueryService
             TopCutSize: reader.GetInt32(5),
             PlayerCount: reader.GetInt32(6),
             CreatedAt: DateTimeOffset.UtcNow,
-            CompletedAt: null
+            CompletedAt: null,
+            IncludeThirdPlaceMatch: reader.GetInt32(7) != 0
         );
       }
     }
@@ -103,6 +105,7 @@ public sealed class TournamentQueryService
                 p.display_name,
                 te.seed,
                 te.is_eliminated,
+                te.is_dropped,
                 te.wins,
                 te.losses,
                 te.byes,
@@ -115,6 +118,7 @@ public sealed class TournamentQueryService
             JOIN players p ON te.player_id = p.id
             WHERE te.tournament_id = @tournamentId
             ORDER BY
+                CASE WHEN te.is_dropped = 0 THEN 0 ELSE 1 END,
                 CASE WHEN te.is_eliminated = 0 THEN 0 ELSE 1 END,
                 te.wins DESC,
                 te.three_point_finishes DESC,
@@ -144,14 +148,15 @@ public sealed class TournamentQueryService
         var displayName = reader2.GetString(3);
         var seed = reader2.GetInt32(4);
         var isEliminated = reader2.GetInt32(5) != 0;
-        var wins = reader2.GetInt32(6);
-        var losses = reader2.GetInt32(7);
-        var byes = reader2.GetInt32(8);
-        var pointsGiven = reader2.GetInt32(9);
-        var pointsReceived = reader2.GetInt32(10);
-        var threePointFinishes = reader2.GetInt32(11);
-        var twoPointFinishes = reader2.GetInt32(12);
-        var onePointFinishes = reader2.GetInt32(13);
+        var isDropped = reader2.GetInt32(6) != 0;
+        var wins = reader2.GetInt32(7);
+        var losses = reader2.GetInt32(8);
+        var byes = reader2.GetInt32(9);
+        var pointsGiven = reader2.GetInt32(10);
+        var pointsReceived = reader2.GetInt32(11);
+        var threePointFinishes = reader2.GetInt32(12);
+        var twoPointFinishes = reader2.GetInt32(13);
+        var onePointFinishes = reader2.GetInt32(14);
 
         var player = new TournamentPlayer(
             EntryId: entryId,
@@ -160,7 +165,8 @@ public sealed class TournamentQueryService
             DisplayName: displayName,
             ProfilePictureUrl: null,
             Seed: seed,
-            IsEliminated: isEliminated
+            IsEliminated: isEliminated,
+            IsDropped: isDropped
         );
 
         players.Add(player);

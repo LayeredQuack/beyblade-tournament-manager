@@ -15,7 +15,8 @@ public sealed record TournamentSummary(
     int TopCutSize,
     int PlayerCount,
     DateTimeOffset CreatedAt,
-    DateTimeOffset? CompletedAt);
+    DateTimeOffset? CompletedAt,
+    bool IncludeThirdPlaceMatch = false);
 
 /// <summary>
 /// A player registered in one specific tournament.
@@ -32,7 +33,8 @@ public sealed record TournamentPlayer(
     string DisplayName,
     string? ProfilePictureUrl,
     int Seed,
-    bool IsEliminated);
+    bool IsEliminated,
+    bool IsDropped = false);
 
 /// <summary>
 /// Server-calculated tournament standings for one player.

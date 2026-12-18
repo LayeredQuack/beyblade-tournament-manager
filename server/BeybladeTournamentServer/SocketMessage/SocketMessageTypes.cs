@@ -22,6 +22,10 @@ public static class SocketMessageTypes
     public const string GetNextMatch = "get-next-match";
     public const string GenerateNextRound = "generate-next-round";
 
+    public const string UpdateTournament = "update-tournament";
+    public const string DropTournamentPlayer = "drop-tournament-player";
+    public const string SwapTournamentPlayer = "swap-tournament-player";
+
     // Server-to-client responses.
     public const string TournamentCreated = "tournament-created";
     public const string TournamentState = "tournament-state";

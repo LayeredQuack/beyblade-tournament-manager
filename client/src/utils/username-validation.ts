@@ -6,8 +6,43 @@ export interface NameValidationResult {
 
 const USERNAME_MIN_LENGTH = 1;
 const USERNAME_MAX_LENGTH = 32;
-// Allows letters, numbers, spaces, underscores, hyphens, and periods; blocks control & shell/command chars.
-const SAFE_USERNAME_PATTERN = /^[A-Za-z0-9 _.-]+$/;
+// Display names: letters, numbers, spaces, underscores, hyphens, periods.
+const SAFE_DISPLAY_NAME_PATTERN = /^[A-Za-z0-9 _.-]+$/;
+// Usernames are identity: lowercase, no spaces. Matches the C# UsernameRegex.
+const SAFE_USERNAME_PATTERN = /^[a-z0-9_.-]+$/;
+
+export function validateUsername(rawName: string | null | undefined): NameValidationResult {
+  const trimmed = (rawName ?? '').trim().toLowerCase();
+
+  if (trimmed.length < USERNAME_MIN_LENGTH) {
+    return {
+      valid: false,
+      value: trimmed,
+      error: 'Username cannot be empty.'
+    };
+  }
+
+  if (trimmed.length > USERNAME_MAX_LENGTH) {
+    return {
+      valid: false,
+      value: trimmed,
+      error: `Username must be ${USERNAME_MAX_LENGTH} characters or fewer.`
+    };
+  }
+
+  if (!SAFE_USERNAME_PATTERN.test(trimmed)) {
+    return {
+      valid: false,
+      value: trimmed,
+      error: 'Usernames may only contain lowercase letters, numbers, underscores (_), hyphens (-), or periods (.). No spaces.'
+    };
+  }
+
+  return {
+    valid: true,
+    value: trimmed
+  };
+}
 
 export function validatePlayerName(rawName: string | null | undefined): NameValidationResult {
   const trimmed = (rawName ?? '').trim();
@@ -16,7 +51,7 @@ export function validatePlayerName(rawName: string | null | undefined): NameVali
     return {
       valid: false,
       value: trimmed,
-      error: 'Player name cannot be empty.'
+      error: 'Display name cannot be empty.'
     };
   }
 
@@ -24,11 +59,11 @@ export function validatePlayerName(rawName: string | null | undefined): NameVali
     return {
       valid: false,
       value: trimmed,
-      error: `Player name must be ${USERNAME_MAX_LENGTH} characters or fewer.`
+      error: `Display name must be ${USERNAME_MAX_LENGTH} characters or fewer.`
     };
   }
 
-  if (!SAFE_USERNAME_PATTERN.test(trimmed)) {
+  if (!SAFE_DISPLAY_NAME_PATTERN.test(trimmed)) {
     return {
       valid: false,
       value: trimmed,
@@ -51,7 +86,7 @@ export function validatePlayerList(
 
   for (let i = 0; i < players.length; i++) {
     const p = players[i];
-    const usernameCheck = validatePlayerName(p.username);
+    const usernameCheck = validateUsername(p.username);
     if (!usernameCheck.valid) {
       return `Player ${i + 1} username: ${usernameCheck.error}`;
     }

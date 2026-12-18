@@ -1,0 +1,17 @@
+{
+  "name": "beyblade-tournament-manager",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Beyblade X tournament manager — Angular client, ASP.NET Core server, SQLite persistence",
+  "scripts": {
+    "client:install": "npm install --prefix client",
+    "client:start": "npm start --prefix client",
+    "client:build": "npm run build --prefix client",
+    "client:watch": "npm run watch --prefix client",
+    "client:test": "npm test --prefix client",
+    "server:build": "dotnet build server/BeybladeTournamentServer/BeybladeTournamentServer.csproj",
+    "server:run": "dotnet run --project server/BeybladeTournamentServer/BeybladeTournamentServer.csproj --no-launch-profile",
+    "build": "npm run client:build && npm run server:build",
+    "start": "npm run client:build && npm run server:run"
+  }
+}

@@ -1,122 +1,287 @@
-# Beyblade Tournament Server (.NET C#)
+# Server (ASP.NET Core / .NET 10)
 
-ASP.NET Core backend responsible for authoritative tournament state, WebSocket broadcasts, SQLite persistence, and hosting the compiled Angular 21 client.
+`BeybladeTournamentServer` is the system of record. It accepts JSON WebSocket messages on **`/ws`**, applies Swiss pairing and single-elimination rules, writes SQLite, and serves the compiled Angular SPA from `www/browser`.
 
-## Responsibilities
-- **WebSocket / Hub Layer:** Maintain real-time connections with connected clients and broadcast match updates, standings changes, and round transitions via `/ws` endpoint using `SocketEnvelope<TPayload>` with `JsonNamingPolicy.CamelCase`.
-- **Persistence (SQLite):** Read and write tournaments, players, matches, and standings so active and historical tournaments are preserved.
-- **Tournament Rules & Validation:** Validate inputs and scores, compute player records (`wins`, `losses`, `points_given`, `points_received`), generate Swiss pairings, handle byes, and seed the single-elimination top cut.
-- **Client Hosting:** Serve static Angular build assets and SPA fallback routing from the server.
+HTTP is static files and SPA fallback only. Tournament commands do not go through controllers — `Endpoints/` is empty. CORS is wide open (`AllowAnyOrigin`) so `ng serve` on :4200 can reach `/ws` during development; in the hosted layout the SPA and socket share origin.
 
-## Planned Data Entities (SQLite)
-- `tournaments` — name, status (`Swiss`, `TopCut`, `Completed`), `swiss_rounds_total`, `current_round`, `top_cut_size` (default `8`), timestamps.
-- `tournament_entries` — per-tournament player `username`, `seed`, `wins`, `losses`, `byes`, `points_given`, `points_received`, `is_eliminated`.
-- `matches` — `tournament_id`, `stage` (`Swiss`, `TopCut`, `ThirdPlace`), `round_number`, `bracket_slot`, `player1_entry_id`, `player2_entry_id` (nullable for bye), `winner_entry_id`, `player1_points`, `player2_points`, `is_completed`, `completed_at`.
+Target framework `net10.0`. Runtime packages that matter: `Microsoft.Data.Sqlite`. Also referenced but unused in `Program.cs`: Swashbuckle, `MySqlConnector`, `System.IO.Abstractions`.
 
-## Checklist
-- [X] Fix template build errors (`Program.cs` missing `Endpoints` namespace, `CampaignSocketService.cs` missing `Models` / `Match` and `volatile` type rules).
-- [X] Confirm working socket connection between server and client.
-- [ ] Configure SQLite connection and read/write test.
-- [ ] Serve Angular 21 build output from ASP.NET Core.
-- [ ] Implement tournament creation, match result recording, Swiss pairing, standings calculation, and single-elimination bracket progression.
-- [ ] Expose endpoints/queries for active tournament progress and past tournaments.
+After each `dotnet build`, Node runs `scripts/generate-socket-ts.mjs` and rewrites `client/src/generated/socket-message/index.ts` from the C# contracts. Skip with `-p:SkipTypeGen=true`.
 
-## Swiss Progression
-Tournament status = `Swiss`
+---
 
-If current Swiss round is not the final Swiss round:
-    Generate next Swiss pairings.
-    Increment `current_round`.
+## Host (`Program.cs`)
 
-If current Swiss round is final and `top_cut_size` = 0:
-    Mark tournament `Completed`.
+Composition root:
 
-If current Swiss round is final and `top_cut_size` > 0:
-    Load final standings.
-    Select the top `top_cut_size` players.
-    Seed them by final standing rank.
-    Create opening TopCut bracket matches.
-    Set tournament status = `TopCut`.
-    Set `current_round` = 1.
+- Registers every service below as a **singleton**.
+- Runs `DatabaseInitializer.InitializeAsync` before accepting traffic.
+- Enables CORS and WebSockets.
+- Maps `/ws`: accept, read text frames, `HandleTextMessageAsync`, reply on the **same** socket. There is no connection registry, so other browsers are not notified when one client records a result. Binary frames are logged and ignored.
+- Serves `Angular:BuildPath` (`../www/browser` relative to CWD) with default files, static files, and `MapFallbackToFile("index.html")`. Missing folder → warning + empty directory.
+- Binds `http://0.0.0.0:{Port}` from `appsettings.json` (default **5000**).
 
-## Direct-Elimination Progression
-Tournament status = `TopCut`
-`current_round` = 1
+`HandleTextMessageAsync` deserializes a `SocketEnvelope<JsonElement>` with camelCase + case-insensitive property names, switches on `type`, and serializes a matching envelope (or `error`) back. Payload records live in `SocketMessage/`.
 
-Create opening bracket at tournament creation.
-Persist byes as completed matches.
-Once all matches in the round are complete:
-    Generate the next TopCut round from winners.
+| Incoming `type` | Store method | Outgoing `type` |
+| --- | --- | --- |
+| `get-active-tournaments` | `GetActiveTournamentsAsync` | `active-tournaments-loaded` |
+| `get-tournament` | `GetTournamentAsync` | `tournament-state` |
+| `start-tournament` | `CreateTournamentAsync` | `tournament-created` (`CreatedTournamentResult`) |
+| `update-tournament` | `UpdateTournamentAsync` | `tournament-state` |
+| `drop-tournament-player` | `DropTournamentPlayerAsync` | `tournament-state` |
+| `swap-tournament-player` | `SwapTournamentPlayerAsync` | `tournament-state` |
+| `record-match-result` | `RecordMatchResultAsync` | `tournament-state` |
+| `generate-next-round` | `GenerateNextRoundAsync` | `tournament-state` |
+| `get-players` | `PlayerDirectoryService.GetPlayersAsync` | `players-loaded` |
+| `update-player` | `PlayerDirectoryService.UpdatePlayerAsync` | `player-updated` |
+| `create-player` | `PlayerDirectoryService.CreatePlayerAsync` | `player-created` |
 
-When two semifinal matches are complete:
-    Generate the final.
-    If `includeThirdPlaceMatch` = true:
-        Generate the ThirdPlace match from semifinal losers.
+Exceptions map to `VALIDATION_ERROR` / `INVALID_STATE` / `NOT_FOUND` / `INVALID_JSON` / `INTERNAL_ERROR`. Types declared in `SocketMessageTypes` but not dispatched: `get-past-tournaments`, `get-next-match`. `tournament-changed` is never sent.
 
-When final is complete:
-    If no third-place playoff exists, mark tournament `Completed`.
-    If a third-place playoff exists, wait until it is also complete.
+---
 
-## WebSocket Contracts & Step 5 Roadmap
+## Services
 
-### Supported Message Types
-The server uses `SocketMessageTypes` and `SocketContractValues` to define message contracts:
-- `TournamentStatusValues` — status constants (`Swiss`, `TopCut`, `Completed`)
-- `MatchStageValues` — stage constants (`Swiss`, `Quarterfinal`, `Semifinal`, `Final`, `ThirdPlace`, `TopCut`)
-- `NextMatchStatusValues` — next match status constants (`match-available`, `round-complete`, `next-round-required`, `top-cut-required`, `tournament-completed`)
-- `TournamentChangeTypeValues` — change type constants (`tournament-created`, `match-result-recorded`, `round-generated`, `top-cut-started`, `tournament-completed`)
+All tournament work is reached through `TournamentStoreService`. The store does not contain rules; it forwards to five focused services that share `TournamentDbAccess` and the pairing engines.
 
-### Payload Types
-Generated TypeScript contracts are created from C# using `scripts/generate-socket-ts.mjs`:
-- `PlayerProfile` — player profile data (id, username, displayName, profilePictureUrl, createdAt)
-- `PlayerRecord` — tournament record (tournamentsPlayed, tournamentsWon, matchWins, matchLosses, byes, pointsGiven, pointsReceived)
-- `PlayerListItem` — combined player and record
-- `StartTournamentRequestPayload` — tournament creation payload (name, swissRoundsTotal, topCutSize, players)
-- `RecordMatchResultRequestPayload` — match result recording (tournamentId, matchId, player1Points, player2Points, winnerEntryId)
-- `TournamentSummary` — tournament summary (id, name, status, swissRoundsTotal, currentRound, topCutSize, playerCount, createdAt, completedAt)
-- `TournamentPlayer` — tournament player entry (entryId, playerId, username, displayName, profilePictureUrl, seed, isEliminated)
-- `TournamentStanding` — player standings (rank, player, wins, losses, byes, pointsGiven, pointsReceived, pointDifferential)
-- `TournamentMatch` — match data (id, tournamentId, stage, roundNumber, bracketSlot, player1, player2, winnerEntryId, player1Points, player2Points)
-- `TournamentSnapshot` — complete tournament snapshot (tournament, players, standings, matches)
+```
+Program.cs  →  TournamentStoreService
+                 ├─ TournamentQueryService
+                 ├─ TournamentLifecycleService
+                 ├─ MatchResultService
+                 ├─ RoundProgressionService
+                 └─ TournamentEditService
+           →  PlayerDirectoryService
+                       │
+                       ├── TournamentDbAccess
+                       └── TournamentLogic
+                             ├─ TournamentFormatPlanner
+                             ├─ SwissPairingEngine
+                             └─ SingleEliminationBracketEngine
+```
 
-### Step 5 Implementation Notes
-- `record-match-result` (`RecordMatchResultRequestPayload`) is part of the contract/client flow but still needs backend handling in Step 5 alongside contract cleanup/verification.
-- TypeScript contracts are auto-generated from C# socket message definitions using the `generate-socket-ts.mjs` script.
+### `TournamentStoreService`
 
-## Database Structure & Persistence
+Thin facade the socket handler depends on. No SQL:
 
-### SQLite Setup
-The server uses SQLite for persistence (configured in `DatabaseInitializer.cs`). The initializer ensures required columns exist, including the `include_third_place_match` column on tournaments table.
+- `GetActiveTournamentsAsync` / `GetTournamentAsync` → query
+- `CreateTournamentAsync` → lifecycle
+- `UpdateTournamentAsync` / `DropTournamentPlayerAsync` / `SwapTournamentPlayerAsync` → edit
+- `RecordMatchResultAsync` → match results
+- `GenerateNextRoundAsync` → round progression (Swiss, top cut, or complete)
 
-### Main Tables/Entities
-- **Tournaments** — stores tournament metadata and state
-- **Tournament Entries** — stores player entries per tournament with stats
-- **Matches** — stores match results and progression data
+Use this as the tournament entry point from `Program.cs` so pairing and SQL stay behind the facade. Player directory messages go to `PlayerDirectoryService` instead.
 
-### Storage & Query Patterns
-- Tournament snapshots (summary, players, standings, matches) are stored and queried for client broadcasts
-- Matches are persisted with stage (`Swiss`, `TopCut`, `ThirdPlace`) to track progression through Swiss rounds then top cut bracket
-- Standings are calculated from player records (wins, losses, points given/received, point differential)
+### `PlayerDirectoryService`
 
-## Current Code Structure
+Registered as its own singleton. Shares `TournamentDbAccess`. Not routed through `TournamentStoreService`.
 
-### Key Folders and Files in `server/`
+- **`GetPlayersAsync`** — optional `searchText` (username or display name, `LIKE` / case-insensitive), `limit` (default 500, max 2000), `offset`. When `includeRecords` is true (the client always sends true), each `PlayerListItem` includes:
+  - `tournamentsPlayed` — distinct `tournament_entries`
+  - `tournamentsWon` — completed events where the player won the Final, or (Swiss-only) tied for most wins
+  - match W/L, byes, points for/against from `player_lifetime_stats`
+- **`UpdatePlayerAsync`** — required display name (same 1–32 / charset rules as tournament setup). Username is not editable. `profilePictureUrl` may be null to clear. Missing id → `NOT_FOUND`.
+- **`CreatePlayerAsync`** — insert username (lowercase) + display name. `profilePictureUrl` is optional (`null` stores no photo). Duplicate username → `INVALID_STATE`. Also ensures a `player_lifetime_stats` row. A photo can be added or replaced later with `UpdatePlayerAsync`.
 
-#### Root Level
-- `Program.cs` — ASP.NET Core entry point, WebSocket hub configuration, static file serving for Angular build
-- `appsettings.json` — configuration (connection strings, settings)
+### `TournamentDbAccess`
 
-#### Data
-- `DatabaseInitializer.cs` — SQLite connection setup, ensures required columns exist (including `include_third_place_match`)
+Opens `SqliteConnection` from `ConnectionStrings:TournamentDb` and turns on `PRAGMA foreign_keys = ON`. `BeginTransactionAsync` starts a `ReadCommitted` transaction on an existing connection. Every mutating service opens one connection, one transaction, commits on success, rolls back on throw.
 
-#### Services
-- `TournamentStoreService` — manages tournament state persistence and queries
-- `TournamentLogic/` — contains tournament engines:
-  - `OpponentPair.cs` — opponent pairing logic for Swiss rounds
-  - `SingleEliminationBracketEngine.cs` — single elimination bracket generation (creates next round, third place match)
-  - `TournamentFormatPlanner.cs` — creates tournament formats (Swiss and Single Elimination)
+### `TournamentQueryService`
 
-#### SocketMessage
-- `SocketContractValues.cs` — constant values for status/stage enums
-- `SocketMessageTypes.cs` — message type definitions
-- `scripts/generate-socket-ts.mjs` — TypeScript contract generation script that parses C# socket message files and generates TypeScript interfaces
+Read model for the UI.
+
+- **`GetActiveTournamentsAsync`** — ids of tournaments whose status is not `Completed` (newest first), then loads a full snapshot for each.
+- **`GetTournamentAsync`** — one `TournamentSnapshot`:
+  - summary (id, name, status, Swiss/top-cut settings, player count)
+  - players + standings from `tournament_entries JOIN players`, ranked as: active first, then wins, 3/2/1-point finishes, point differential, points given, seed
+  - every match in the event, with player1 required and player2/winner nullable
+
+Missing tournament → `KeyNotFoundException` (socket `NOT_FOUND`). This is also how `MatchResultService` and `RoundProgressionService` return the post-mutation snapshot.
+
+### `TournamentLifecycleService`
+
+Creates an event from `StartTournamentRequestPayload`.
+
+**Validation / identity**
+
+- Tournament name required (trimmed).
+- At least two *distinct* players after username normalization.
+- Username: trim, lowercase, 1–32 chars, `^[a-z0-9_.-]+$`.
+- Display name: trim, 1–32 chars, `^[A-Za-z0-9 _.-]+$`; empty display name falls back to the username.
+- If `TopCutSize > player count`, the request is rewritten to direct elimination (`SwissRoundsTotal = 0`, `TopCutSize = playerCount`) before the planner runs.
+
+**Persistence (one transaction)**
+
+1. Find or insert each `players` row; update `display_name` when the username already exists.
+2. `INSERT OR IGNORE` a `player_lifetime_stats` row per player.
+3. Insert `tournaments` (`Swiss` or `TopCut` depending on start mode, round `1`, planner’s Swiss/top-cut/third-place flags).
+4. Insert `tournament_entries` with seed = registration order (1-based).
+5. Ask the engines for the opening round (`SwissPairingEngine.CreateRoundOne` or `SingleEliminationBracketEngine.CreateOpeningRound`).
+6. Insert those `matches`. Bye rows are stored already completed: winner = player1, `player2_entry_id` NULL, and the recipient’s entry + lifetime stats get `wins + 1`, `byes + 1`.
+
+Returns `CreatedTournamentResult` (id, name, Swiss rounds, top-cut size, player count). Does not emit a snapshot; the client typically follows with `get-tournament`.
+
+### `MatchResultService`
+
+Records or **corrects** a completed match (`RecordMatchResultRequestPayload`).
+
+**Rejected**
+
+- Non-positive tournament/match ids
+- Negative points or finish counts
+- Tied point totals
+- Finish-count totals that are non-zero but do not equal that player’s points
+- Scoring a bye (`player2_entry_id` is NULL)
+- Match not in that tournament
+
+**Write path**
+
+1. Load the existing match (including previous winner/points/finishes if it was already completed).
+2. Winner = side with more points.
+3. Update the match row (points, six finish columns, winner, `is_completed`, `completed_at`).
+4. Apply **deltas** to both `tournament_entries` so a re-record does not double-count W/L/points/finishes. Knockout stages (`stage != Swiss`) set `is_eliminated` on the loser.
+5. Apply the same deltas to `player_lifetime_stats`, including `three/two/one_point_lost` (finishes conceded).
+6. Commit, then return a fresh snapshot from `TournamentQueryService`.
+
+After the score is written, this service calls `RoundProgressionService.TryAdvanceIfRoundCompleteAsync` **on the same transaction**. If that was the last unfinished match of the round, the snapshot returned to the client already includes the next Swiss round, a seeded top-cut bracket, or `status = Completed`.
+
+### `RoundProgressionService`
+
+Owns automatic (and explicit) event advancement. Automatic byes are applied here and in `MatchWriter` / `AutomaticByeHandler` (see below).
+
+**`TryAdvanceIfRoundCompleteAsync(connection, tx, tournamentId)`** — used by `MatchResultService` and `TournamentEditService.DropPlayerAsync` before commit. No-ops if the current round still has unfinished matches. Repeats while a generated round is already fully complete (bye-only rounds).
+
+**`GenerateNextRoundAsync`** — the `/ws` `generate-next-round` recovery path. Requires the current round to be complete; otherwise `INVALID_STATE`.
+
+**When the current Swiss round is complete**
+
+1. If `current_round < swiss_rounds_total` — pair the next Swiss round (`SwissPairingEngine.CreateNextRound`), insert matches (byes completed immediately, including lifetime W/bye), bump `current_round`.
+2. Else if `top_cut_size >= 2` and at least two non-dropped players remain — rank the field (same order as standings), take `min(topCutSize, active)`, `SingleEliminationBracketEngine.CreateOpeningRound`, mark everyone outside the cut eliminated, set `status = TopCut` and `current_round = 1`.
+3. Else — Swiss-only (or not enough players for a cut): set `status = Completed`.
+
+**When the current knockout round is complete**
+
+1. Pair winners in bracket-slot order (`CreateNextRound`).
+2. If that next round is the final (`1` match) and `include_third_place_match` is set, also insert a `ThirdPlace` match from the two semifinal losers (skipped when a semi was a bye).
+3. After the final is complete — and the 3rd-place match is complete or not required — set `status = Completed`.
+
+Idempotent: if the next round’s matches already exist, it does not pair again.
+
+Knockout pairings run through `AutomaticByeHandler.CollapseDroppedSides` so a dropped winner becomes a bye for the remaining player of that pairing. If that collapse leaves no one, the tournament is completed.
+
+### Automatic byes (`AutomaticByeHandler` + `MatchWriter`)
+
+Byes are never scored by a TO. They are created already complete.
+
+| When | Who gets the bye | Stats |
+| --- | --- | --- |
+| Swiss pairing, odd active field | Round 1: highest seed number (last in seed order). Later rounds: fewest prior byes, then lowest record, then highest seed number | `wins + 1`, `byes + 1` on the entry and lifetime stats |
+| Knockout opening, empty power-of-two slot | The occupied high seed opposite that hole | same |
+| Knockout later round, one side dropped | The remaining player of that pairing | same |
+| Drop of a player with an unfinished match | Their opponent | same; the match row is rewritten as a bye (`player2` null, winner = opponent) |
+
+`MatchWriter.InsertPlannedMatchesAsync` is the only insert path (create tournament, next Swiss, top-cut seed, next knockout). `IsBye` rows are written completed in the same transaction. `CompleteMatchAsByeAsync` is the drop path.
+
+`record-match-result` rejects bye rows (`player2` is null). `TryAdvanceIfRoundCompleteAsync` loops so a round that is already complete after those byes still generates the next round (or finishes the event).
+
+### `TournamentEditService`
+
+Mid-event mutation for Manage Tournament edit mode.
+
+**`UpdateTournamentAsync`**
+
+- Name required.
+- Completed events cannot be edited.
+- While status is `Swiss`: Swiss rounds cannot drop below the already-generated `current_round`; top cut cannot be `1` or larger than remaining (non-dropped) players; 3rd-place flag is writable.
+- After top cut starts, only the name is applied — Swiss/top-cut/3rd-place stay as stored.
+
+**`DropPlayerAsync`**
+
+- Marks `tournament_entries.is_dropped = 1`.
+- Incomplete matches involving that entry become a bye for the opponent (`player2` null, winner = remaining player, opponent `wins`/`byes` incremented, lifetime stats updated).
+- If the event is still in Swiss and `top_cut_size` now exceeds the remaining active field, it is clamped down (to the field size, or `0` if fewer than two remain).
+- After the bye is written, `TryAdvanceIfRoundCompleteAsync` runs so a drop that finishes a round still pairs the next one.
+- Refuses dropping the last remaining player or an already-dropped entry.
+
+**`SwapPlayerAsync`**
+
+- Find-or-create the substitute by username (same identity rules as lifecycle).
+- Updates `tournament_entries.player_id` on the existing `entryId`. Historical matches keep that entry, so they show the new name.
+- Rejects duplicates already in the same tournament and rejects swapping a dropped slot.
+
+### `DatabaseInitializer`
+
+Not a tournament service, but it owns schema. On startup it runs the SQLite DDL (`CREATE TABLE IF NOT EXISTS` for the five tables) and, via `PRAGMA table_info`, `ALTER TABLE`s older files to add `include_third_place_match`, `is_dropped`, and the finish-count columns. See the root README for the table-by-table layout. `db/init.sql` is not applied.
+
+---
+
+## Tournament logic engines
+
+Pure functions. No I/O. They return `PlannedMatch` rows (`Stage`, `RoundNumber`, `BracketSlot`, `Player1EntryId`, `Player2EntryId`, `IsBye`) which lifecycle / progression persist.
+
+### `TournamentFormatPlanner`
+
+`CreateFormat(StartTournamentRequestPayload)` → `TournamentFormat`.
+
+| Input | `StartMode` |
+| --- | --- |
+| `SwissRoundsTotal == 0` | `SingleElimination` — `TopCutSize` must equal player count (≥ 2) |
+| `SwissRoundsTotal > 0`, `TopCutSize == 0` | `SwissOnly` |
+| `SwissRoundsTotal > 0`, `TopCutSize ≥ 2` | `SwissThenTopCut` — top cut cannot exceed the field, cannot be 1 |
+
+`IncludeThirdPlaceMatch` is copied from the request onto `TournamentFormat` and persisted on create/update. `RoundProgressionService` consumes that flag when it generates the final knockout round.
+
+### `SwissPairingEngine`
+
+- **`CreateRoundOne`** — order by seed, bye to the last seed if odd, then first half vs second half (`1` vs `n/2+1`, …).
+- **`CreateNextRound`** — bye first if odd (fewest prior byes, then lowest record, then highest seed number). Remaining field is ordered by wins, fewer losses, point differential, points given, seed. Each player is paired with the first remaining opponent they have not already faced; if everyone is a rematch, a rematch is allowed rather than leaving someone unpaired.
+
+Active players only (`!IsEliminated && !IsDropped`). Dropped bladers are skipped; an odd remaining field still receives a bye. Needs at least two.
+
+### `SingleEliminationBracketEngine`
+
+- **`CreateOpeningRound`** — pad to the next power of two with standard seed placement (`[1,8,4,5,2,7,3,6]` for 8). Empty seeds sit opposite high seeds and become byes. `player1` is always the occupied side.
+- **`CreateNextRound`** — winners of slots 1+2, 3+4, … Need an even number of completed matches.
+- **`CreateThirdPlaceMatch`** — the two semifinal losers. Not called by any service today.
+
+Input order is strongest-first: final Swiss standings for a top cut, or initial seed order for direct elimination.
+
+Supporting types: `TournamentPlayerState` (entry, seed, W/L/byes/points, eliminated), `OpponentPair` (unordered pair of entry ids), `PlannedMatch`, `CompletedBracketMatch`.
+
+---
+
+## Socket contracts
+
+C# records in `SocketMessage/` are the protocol source of truth.
+
+| File | Contents |
+| --- | --- |
+| `SocketEnvelope.cs` | `Type`, `RequestId`, `Payload` |
+| `SocketMessageTypes.cs` | Canonical `type` strings |
+| `SocketContractValues.cs` | Status / stage / next-match / change-type constants |
+| `SocketRequestPayloads.cs` | Client → server bodies |
+| `SocketResponsePayloads.cs` | Server → client bodies |
+| `TournamentContracts.cs` | `TournamentSnapshot` and nested records |
+| `PlayerContracts.cs` | Profile / record / list item (player-management messages) |
+
+Keep new message names in `SocketMessageTypes` rather than string literals in handlers. `CreatedTournamentResult` lives in `SocketResponsePayloads.cs`.
+
+---
+
+## Configuration
+
+`BeybladeTournamentServer/appsettings.json`:
+
+- `Port` — listen port (5000). `Program.cs` always binds `0.0.0.0`.
+- `Angular:BuildPath` — static root relative to process CWD (`../www/browser`).
+- `ConnectionStrings:TournamentDb` — SQLite path (`Data Source=beyblade.db`).
+
+`Properties/launchSettings.json` still lists **5080** for the `http` profile. Root npm scripts use `--no-launch-profile` so only 5000 is used. Run from the csproj directory so `www` and `beyblade.db` resolve.
+
+```bash
+dotnet run --project server/BeybladeTournamentServer/BeybladeTournamentServer.csproj --no-launch-profile
+```
+
+From the repository root that is `npm run server:run` (after `npm run client:build` if `www` is empty).

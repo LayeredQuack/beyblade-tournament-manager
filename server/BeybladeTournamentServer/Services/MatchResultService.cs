@@ -7,15 +7,18 @@ public sealed class MatchResultService
 {
   private readonly TournamentDbAccess _db;
   private readonly TournamentQueryService _queryService;
+  private readonly RoundProgressionService _roundProgression;
   private readonly ILogger<MatchResultService> _logger;
 
   public MatchResultService(
       TournamentDbAccess db,
       TournamentQueryService queryService,
+      RoundProgressionService roundProgression,
       ILogger<MatchResultService> logger)
   {
     _db = db;
     _queryService = queryService;
+    _roundProgression = roundProgression;
     _logger = logger;
   }
 
@@ -384,6 +387,12 @@ public sealed class MatchResultService
         updatePlayer2LifetimeCmd.Parameters.AddWithValue("@playerId", p2PlayerId);
         await updatePlayer2LifetimeCmd.ExecuteNonQueryAsync(cancellationToken);
       }
+
+      await _roundProgression.TryAdvanceIfRoundCompleteAsync(
+          connection,
+          tx,
+          request.TournamentId,
+          cancellationToken);
 
       await tx.CommitAsync(cancellationToken);
 

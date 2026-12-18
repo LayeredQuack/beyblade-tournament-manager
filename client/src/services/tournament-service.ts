@@ -9,17 +9,20 @@ import {
 import {
   ActiveTournamentsLoadedResponsePayload,
   CreatedTournamentResult,
+  DropTournamentPlayerRequestPayload,
   GetTournamentRequestPayload,
   RecordMatchResultRequestPayload,
   SocketEnvelope,
   SocketErrorResponsePayload,
   SocketMessageTypes,
   StartTournamentRequestPayload,
+  SwapTournamentPlayerRequestPayload,
   TournamentChangedEventPayload,
   TournamentSnapshot,
   TournamentStateResponsePayload,
   TournamentStatusValues,
   TournamentSummary,
+  UpdateTournamentRequestPayload,
 } from '../generated/socket-message/index';
 
 export interface TournamentCreatedEvent {
@@ -34,6 +37,22 @@ export interface StartTournamentInput {
     username: string;
     displayName: string;
   }[];
+  includeThirdPlaceMatch?: boolean;
+}
+
+export interface UpdateTournamentInput {
+  tournamentId: number;
+  name: string;
+  swissRoundsTotal: number;
+  topCutSize: number;
+  includeThirdPlaceMatch: boolean;
+}
+
+export interface SwapTournamentPlayerInput {
+  tournamentId: number;
+  entryId: number;
+  username: string;
+  displayName: string;
 }
 
 export interface SaveMatchResultInput {
@@ -186,10 +205,74 @@ export class TournamentService {
       swissRoundsTotal,
       topCutSize,
       players: normalizedPlayers,
+      includeThirdPlaceMatch: Boolean(input.includeThirdPlaceMatch),
     };
 
     this.sendEnvelope(SocketMessageTypes.startTournament, payload);
     return payload;
+  }
+
+  updateTournament(input: UpdateTournamentInput): boolean {
+    const cleanName = input.name.trim();
+    if (!cleanName) {
+      this.errorSubject.next('Tournament name cannot be empty.');
+      return false;
+    }
+
+    if (input.tournamentId <= 0) {
+      this.errorSubject.next('Select an active tournament to edit.');
+      return false;
+    }
+
+    const payload: UpdateTournamentRequestPayload = {
+      tournamentId: input.tournamentId,
+      name: cleanName,
+      swissRoundsTotal: Math.max(0, Number(input.swissRoundsTotal)),
+      topCutSize: Math.max(0, Number(input.topCutSize)),
+      includeThirdPlaceMatch: Boolean(input.includeThirdPlaceMatch),
+    };
+
+    this.sendEnvelope(SocketMessageTypes.updateTournament, payload);
+    return true;
+  }
+
+  dropTournamentPlayer(tournamentId: number, entryId: number): boolean {
+    if (tournamentId <= 0 || entryId <= 0) {
+      this.errorSubject.next('Select a player in an active tournament to drop.');
+      return false;
+    }
+
+    const payload: DropTournamentPlayerRequestPayload = {
+      tournamentId,
+      entryId,
+    };
+    this.sendEnvelope(SocketMessageTypes.dropTournamentPlayer, payload);
+    return true;
+  }
+
+  swapTournamentPlayer(input: SwapTournamentPlayerInput): boolean {
+    const userCheck = validatePlayerName(input.username);
+    if (!userCheck.valid) {
+      this.errorSubject.next(userCheck.error ?? 'Please enter a valid player username.');
+      return false;
+    }
+
+    const cleanUsername = userCheck.value.toLowerCase();
+    const rawDisplay = (input.displayName ?? '').trim();
+    const displayCheck = validatePlayerName(rawDisplay || cleanUsername);
+    if (!displayCheck.valid) {
+      this.errorSubject.next(displayCheck.error ?? 'Please enter a valid display name.');
+      return false;
+    }
+
+    const payload: SwapTournamentPlayerRequestPayload = {
+      tournamentId: input.tournamentId,
+      entryId: input.entryId,
+      username: cleanUsername,
+      displayName: displayCheck.value,
+    };
+    this.sendEnvelope(SocketMessageTypes.swapTournamentPlayer, payload);
+    return true;
   }
 
   saveMatchResult(result: SaveMatchResultInput): void {
@@ -268,6 +351,7 @@ export class TournamentService {
             playerCount: created.playerCount,
             createdAt: new Date().toISOString(),
             completedAt: null,
+            includeThirdPlaceMatch: false,
           };
 
           this.activeTournaments.update((list) => [
@@ -287,6 +371,10 @@ export class TournamentService {
           if (snapshot?.tournament?.id) {
             this.currentTournament.set(snapshot);
             this.selectedTournamentId.set(snapshot.tournament.id);
+            this.activeTournaments.update((list) => {
+              const next = list.filter((item) => item.id !== snapshot.tournament.id);
+              return [snapshot.tournament, ...next];
+            });
           }
           return;
         }

@@ -4,8 +4,9 @@ namespace BeybladeTournamentServer.SocketMessage;
 
 /// <summary>
 /// Player data submitted while creating a tournament.
-/// This supports the current behavior where the server can find or create
-/// a player by username during tournament setup.
+/// The Manage Tournament UI only adds already-registered directory
+/// players. The server still finds-or-creates by username so older
+/// clients and swap-in substitutes keep working.
 /// </summary>
 public sealed record TournamentSetupPlayer(
     string Username,
@@ -18,7 +19,8 @@ public sealed record StartTournamentRequestPayload(
     string Name,
     int SwissRoundsTotal,
     int TopCutSize,
-    IReadOnlyList<TournamentSetupPlayer> Players);
+    IReadOnlyList<TournamentSetupPlayer> Players,
+    bool IncludeThirdPlaceMatch = false);
 
 /// <summary>
 /// Payload for: get-players
@@ -103,3 +105,39 @@ public sealed record GetNextMatchRequestPayload(
 /// </summary>
 public sealed record GenerateNextRoundRequestPayload(
     long TournamentId);
+
+/// <summary>
+/// Payload for: update-tournament
+///
+/// Edits an in-progress event. Swiss rounds cannot be reduced below the
+/// current (already generated) round. Top-cut size and 3rd-place may be
+/// changed while the event is still in Swiss.
+/// </summary>
+public sealed record UpdateTournamentRequestPayload(
+    long TournamentId,
+    string Name,
+    int SwissRoundsTotal,
+    int TopCutSize,
+    bool IncludeThirdPlaceMatch);
+
+/// <summary>
+/// Payload for: drop-tournament-player
+///
+/// Marks a roster entry as dropped. Any incomplete match involving that
+/// player is converted into a bye for the remaining opponent.
+/// </summary>
+public sealed record DropTournamentPlayerRequestPayload(
+    long TournamentId,
+    long EntryId);
+
+/// <summary>
+/// Payload for: swap-tournament-player
+///
+/// Substitutes a different player into an existing tournament entry.
+/// Past match results stay on the same entry id.
+/// </summary>
+public sealed record SwapTournamentPlayerRequestPayload(
+    long TournamentId,
+    long EntryId,
+    string Username,
+    string DisplayName);

@@ -80,7 +80,7 @@ public sealed class TournamentFormatPlanner
             StartMode: mode,
             SwissRounds: message.SwissRoundsTotal,
             TopCutSize: message.TopCutSize,
-            IncludeThirdPlaceMatch: false,
+            IncludeThirdPlaceMatch: message.IncludeThirdPlaceMatch,
             PlayerCount: playerCount);
     }
 
@@ -107,7 +107,7 @@ public sealed class TournamentFormatPlanner
             StartMode: TournamentStartMode.SingleElimination,
             SwissRounds: 0,
             TopCutSize: playerCount,
-            IncludeThirdPlaceMatch: false,
+            IncludeThirdPlaceMatch: message.IncludeThirdPlaceMatch,
             PlayerCount: playerCount);
     }
 }

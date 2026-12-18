@@ -111,7 +111,7 @@ public sealed class SwissPairingEngine
         IReadOnlyCollection<TournamentPlayerState> players)
     {
         return players
-            .Where(player => !player.IsEliminated)
+            .Where(player => !player.IsEliminated && !player.IsDropped)
             .ToList();
     }
 
@@ -127,14 +127,7 @@ public sealed class SwissPairingEngine
         // In Round 1, the highest numeric seed receives the bye.
         var byeRecipient = orderedPlayers[^1];
         orderedPlayers.RemoveAt(orderedPlayers.Count - 1);
-
-        plannedMatches.Add(new PlannedMatch(
-            Stage: "Swiss",
-            RoundNumber: 1,
-            BracketSlot: 0,
-            Player1EntryId: byeRecipient.EntryId,
-            Player2EntryId: null,
-            IsBye: true));
+        plannedMatches.Add(AutomaticByeHandler.SwissBye(1, byeRecipient.EntryId));
     }
 
     private static void AddSubsequentRoundByeIfNeeded(
@@ -158,13 +151,6 @@ public sealed class SwissPairingEngine
             .First();
 
         activePlayers.Remove(byeRecipient);
-
-        plannedMatches.Add(new PlannedMatch(
-            Stage: "Swiss",
-            RoundNumber: roundNumber,
-            BracketSlot: 0,
-            Player1EntryId: byeRecipient.EntryId,
-            Player2EntryId: null,
-            IsBye: true));
+        plannedMatches.Add(AutomaticByeHandler.SwissBye(roundNumber, byeRecipient.EntryId));
     }
 }

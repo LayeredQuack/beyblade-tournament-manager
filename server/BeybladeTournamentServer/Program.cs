@@ -14,6 +14,11 @@ builder.Services.AddSingleton<DatabaseInitializer>();
 builder.Services.AddSingleton<TournamentFormatPlanner>();
 builder.Services.AddSingleton<SwissPairingEngine>();
 builder.Services.AddSingleton<SingleEliminationBracketEngine>();
+builder.Services.AddSingleton<TournamentDbAccess>();
+builder.Services.AddSingleton<TournamentQueryService>();
+builder.Services.AddSingleton<TournamentLifecycleService>();
+builder.Services.AddSingleton<MatchResultService>();
+builder.Services.AddSingleton<RoundProgressionService>();
 builder.Services.AddSingleton<TournamentStoreService>();
 
 // CORS (needed while developing or if you ever host Angular separately)
@@ -322,6 +327,36 @@ static async Task<string> HandleTextMessageAsync(
             }
 
             var updatedSnapshot = await storeService.RecordMatchResultAsync(matchRequest, cancellationToken);
+
+            return SerializeEnvelope(
+                SocketMessageTypes.TournamentState,
+                new TournamentStateResponsePayload(updatedSnapshot),
+                jsonOptions,
+                requestId);
+        }
+
+        if (string.Equals(envelope?.Type, SocketMessageTypes.GenerateNextRound, StringComparison.OrdinalIgnoreCase))
+        {
+            var nextRoundRequest = DeserializePayload<GenerateNextRoundRequestPayload>(
+                envelope,
+                root,
+                message,
+                jsonOptions);
+
+            long tournamentId = nextRoundRequest?.TournamentId > 0
+                ? nextRoundRequest.TournamentId
+                : ExtractTournamentId(root, jsonOptions);
+
+            if (tournamentId <= 0)
+            {
+                return SerializeError(
+                    "INVALID_TOURNAMENT_ID",
+                    "Tournament ID must be a positive integer.",
+                    jsonOptions,
+                    requestId);
+            }
+
+            var updatedSnapshot = await storeService.GenerateNextRoundAsync(tournamentId, cancellationToken);
 
             return SerializeEnvelope(
                 SocketMessageTypes.TournamentState,

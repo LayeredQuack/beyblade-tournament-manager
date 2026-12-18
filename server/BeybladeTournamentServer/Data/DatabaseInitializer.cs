@@ -68,12 +68,34 @@ public class DatabaseInitializer
                 winner_entry_id INTEGER NULL,
                 player1_points INTEGER NOT NULL DEFAULT 0,
                 player2_points INTEGER NOT NULL DEFAULT 0,
+                player1_three_point_finishes INTEGER NOT NULL DEFAULT 0,
+                player1_two_point_finishes INTEGER NOT NULL DEFAULT 0,
+                player1_one_point_finishes INTEGER NOT NULL DEFAULT 0,
+                player2_three_point_finishes INTEGER NOT NULL DEFAULT 0,
+                player2_two_point_finishes INTEGER NOT NULL DEFAULT 0,
+                player2_one_point_finishes INTEGER NOT NULL DEFAULT 0,
                 is_completed INTEGER NOT NULL DEFAULT 0,
                 completed_at TEXT NULL,
                 FOREIGN KEY (tournament_id) REFERENCES tournaments(id) ON DELETE CASCADE,
                 FOREIGN KEY (player1_entry_id) REFERENCES tournament_entries(id),
                 FOREIGN KEY (player2_entry_id) REFERENCES tournament_entries(id),
                 FOREIGN KEY (winner_entry_id) REFERENCES tournament_entries(id)
+            );
+
+            CREATE TABLE IF NOT EXISTS player_lifetime_stats (
+                player_id INTEGER PRIMARY KEY,
+                wins INTEGER NOT NULL DEFAULT 0,
+                losses INTEGER NOT NULL DEFAULT 0,
+                byes INTEGER NOT NULL DEFAULT 0,
+                points_given INTEGER NOT NULL DEFAULT 0,
+                points_received INTEGER NOT NULL DEFAULT 0,
+                three_point_finishes INTEGER NOT NULL DEFAULT 0,
+                two_point_finishes INTEGER NOT NULL DEFAULT 0,
+                one_point_finishes INTEGER NOT NULL DEFAULT 0,
+                three_point_lost INTEGER NOT NULL DEFAULT 0,
+                two_point_lost INTEGER NOT NULL DEFAULT 0,
+                one_point_lost INTEGER NOT NULL DEFAULT 0,
+                FOREIGN KEY (player_id) REFERENCES players(id) ON DELETE CASCADE
             );
             """;
 
@@ -87,6 +109,7 @@ public class DatabaseInitializer
 
         await EnsureIncludeThirdPlaceMatchColumnAsync(connection, cancellationToken);
         await EnsureFinishCountColumnsAsync(connection, cancellationToken);
+        await EnsureMatchFinishCountColumnsAsync(connection, cancellationToken);
 
         _logger.LogInformation("SQLite tournament database initialized successfully.");
     }
@@ -145,6 +168,42 @@ public class DatabaseInitializer
             if (!existingColumns.Contains(column))
             {
                 var alterSql = $"ALTER TABLE tournament_entries ADD COLUMN {column} INTEGER NOT NULL DEFAULT 0;";
+                await using var alterCmd = new SqliteCommand(alterSql, connection);
+                await alterCmd.ExecuteNonQueryAsync(cancellationToken);
+            }
+        }
+    }
+
+    private static async Task EnsureMatchFinishCountColumnsAsync(
+        SqliteConnection connection,
+        CancellationToken cancellationToken)
+    {
+        var existingColumns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        await using (var infoCmd = new SqliteCommand("PRAGMA table_info(matches);", connection))
+        await using (var reader = await infoCmd.ExecuteReaderAsync(cancellationToken))
+        {
+            while (await reader.ReadAsync(cancellationToken))
+            {
+                existingColumns.Add(reader.GetString(reader.GetOrdinal("name")));
+            }
+        }
+
+        string[] requiredColumns =
+        [
+            "player1_three_point_finishes",
+            "player1_two_point_finishes",
+            "player1_one_point_finishes",
+            "player2_three_point_finishes",
+            "player2_two_point_finishes",
+            "player2_one_point_finishes"
+        ];
+
+        foreach (var column in requiredColumns)
+        {
+            if (!existingColumns.Contains(column))
+            {
+                var alterSql = $"ALTER TABLE matches ADD COLUMN {column} INTEGER NOT NULL DEFAULT 0;";
                 await using var alterCmd = new SqliteCommand(alterSql, connection);
                 await alterCmd.ExecuteNonQueryAsync(cancellationToken);
             }

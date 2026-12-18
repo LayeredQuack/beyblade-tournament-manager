@@ -3,6 +3,10 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Subject } from 'rxjs';
 import { ConnectionStatus, WebSocketService } from './web-socket.service';
 import {
+  validatePlayerList,
+  validatePlayerName,
+} from '../utils/username-validation';
+import {
   ActiveTournamentsLoadedResponsePayload,
   CreatedTournamentResult,
   GetTournamentRequestPayload,
@@ -117,10 +121,58 @@ export class TournamentService {
     }
   }
 
-  startTournament(input: StartTournamentInput): StartTournamentRequestPayload {
+  startTournament(input: StartTournamentInput): StartTournamentRequestPayload | null {
     const cleanName = input.name.trim();
-    const playerCount = input.players.length;
+    if (!cleanName) {
+      this.errorSubject.next('Tournament name cannot be empty.');
+      return null;
+    }
 
+    const listError = validatePlayerList(input.players);
+    if (listError) {
+      this.errorSubject.next(listError);
+      return null;
+    }
+
+    const normalizedPlayers: { username: string; displayName: string }[] = [];
+    const seenUsernames = new Set<string>();
+
+    for (let i = 0; i < input.players.length; i++) {
+      const rawPlayer = input.players[i];
+      const userCheck = validatePlayerName(rawPlayer.username);
+      if (!userCheck.valid) {
+        this.errorSubject.next(`Player ${i + 1} username: ${userCheck.error ?? 'Invalid username.'}`);
+        return null;
+      }
+
+      const cleanUsername = userCheck.value.toLowerCase();
+      if (seenUsernames.has(cleanUsername)) {
+        this.errorSubject.next(`Duplicate player username "${cleanUsername}".`);
+        return null;
+      }
+      seenUsernames.add(cleanUsername);
+
+      const rawDisplay = (rawPlayer.displayName ?? '').trim();
+      const displayCheck = validatePlayerName(rawDisplay || cleanUsername);
+      if (!displayCheck.valid) {
+        this.errorSubject.next(
+          `Player ${i + 1} display name: ${displayCheck.error ?? 'Invalid display name.'}`
+        );
+        return null;
+      }
+
+      normalizedPlayers.push({
+        username: cleanUsername,
+        displayName: displayCheck.value,
+      });
+    }
+
+    if (normalizedPlayers.length < 2) {
+      this.errorSubject.next('Add at least 2 valid players to start a tournament.');
+      return null;
+    }
+
+    const playerCount = normalizedPlayers.length;
     let swissRoundsTotal = Math.max(0, Number(input.swissRoundsTotal));
     let topCutSize = Math.max(0, Number(input.topCutSize));
 
@@ -133,10 +185,7 @@ export class TournamentService {
       name: cleanName,
       swissRoundsTotal,
       topCutSize,
-      players: input.players.map((p) => ({
-        username: p.username.trim().toLowerCase(),
-        displayName: p.displayName.trim() || p.username.trim(),
-      })),
+      players: normalizedPlayers,
     };
 
     this.sendEnvelope(SocketMessageTypes.startTournament, payload);
@@ -226,6 +275,7 @@ export class TournamentService {
             ...list.filter((item) => item.id !== summary.id),
           ]);
           this.selectedTournamentId.set(summary.id);
+          this.requestActiveTournaments();
           this.requestTournamentDetail(summary.id);
           this.createdSubject.next({ tournament: summary });
           return;

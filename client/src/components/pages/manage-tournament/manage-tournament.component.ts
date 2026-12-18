@@ -5,6 +5,10 @@ import { FormsModule } from '@angular/forms';
 import { NgbAlertModule } from '@ng-bootstrap/ng-bootstrap';
 import { TournamentSetupPlayer } from '../../../generated/socket-message';
 import { TournamentService } from '../../../services/tournament-service';
+import {
+  validatePlayerList,
+  validatePlayerName,
+} from '../../../utils/username-validation';
 import { ActiveTournamentSelectorComponent } from '../../shared/active-tournament-selector.component';
 
 @Component({
@@ -78,6 +82,7 @@ export class ManageTournamentComponent implements OnInit {
         this.statusMessage.set(
           `Started "${tournament.name}" (#${tournament.id}) with ${tournament.playerCount} players.`
         );
+        this.tournamentService.requestActiveTournaments();
       });
 
     this.tournamentService.errors$
@@ -121,11 +126,17 @@ export class ManageTournamentComponent implements OnInit {
   }
 
   protected addPlayer(): void {
-    const cleanUsername = this.newUsername().trim().toLowerCase();
-    const cleanDisplay = this.newDisplayName().trim() || this.newUsername().trim();
+    const userCheck = validatePlayerName(this.newUsername());
+    if (!userCheck.valid) {
+      this.errorMessage.set(userCheck.error ?? 'Please enter a valid player username.');
+      return;
+    }
 
-    if (!cleanUsername) {
-      this.errorMessage.set('Please enter a player username.');
+    const cleanUsername = userCheck.value.toLowerCase();
+    const rawDisplay = this.newDisplayName().trim();
+    const displayCheck = validatePlayerName(rawDisplay || cleanUsername);
+    if (!displayCheck.valid) {
+      this.errorMessage.set(displayCheck.error ?? 'Please enter a valid display name.');
       return;
     }
 
@@ -135,7 +146,10 @@ export class ManageTournamentComponent implements OnInit {
       return;
     }
 
-    const updated = [...this.players(), { username: cleanUsername, displayName: cleanDisplay }];
+    const updated = [
+      ...this.players(),
+      { username: cleanUsername, displayName: displayCheck.value }
+    ];
     this.players.set(updated);
 
     if (Number(this.swissRounds()) === 0) {
@@ -164,6 +178,17 @@ export class ManageTournamentComponent implements OnInit {
       return;
     }
 
+    if (!this.tournamentName().trim()) {
+      this.errorMessage.set('Tournament name cannot be empty.');
+      return;
+    }
+
+    const rosterError = validatePlayerList(this.players());
+    if (rosterError) {
+      this.errorMessage.set(rosterError);
+      return;
+    }
+
     this.isSubmitting.set(true);
     this.errorMessage.set(null);
     this.statusMessage.set(null);
@@ -177,6 +202,12 @@ export class ManageTournamentComponent implements OnInit {
         displayName: p.displayName,
       })),
     });
+
+    if (!sent) {
+      this.isSubmitting.set(false);
+      return;
+    }
+
     this.swissRounds.set(sent.swissRoundsTotal);
     this.topCutSize.set(sent.topCutSize);
   }

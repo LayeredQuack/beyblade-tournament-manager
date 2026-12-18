@@ -67,6 +67,15 @@ export class BracketComponent implements OnInit {
       if (b.wins !== a.wins) {
         return b.wins - a.wins;
       }
+      if (b.threePointFinishes !== a.threePointFinishes) {
+        return b.threePointFinishes - a.threePointFinishes;
+      }
+      if (b.twoPointFinishes !== a.twoPointFinishes) {
+        return b.twoPointFinishes - a.twoPointFinishes;
+      }
+      if (b.onePointFinishes !== a.onePointFinishes) {
+        return b.onePointFinishes - a.onePointFinishes;
+      }
       const diffA = a.pointsGiven - a.pointsReceived;
       const diffB = b.pointsGiven - b.pointsReceived;
       if (diffB !== diffA) {
@@ -114,6 +123,12 @@ export class BracketComponent implements OnInit {
       matchId: event.matchId,
       player1Points: event.player1Points,
       player2Points: event.player2Points,
+      player1ThreePointFinishes: event.player1ThreePointFinishes,
+      player1TwoPointFinishes: event.player1TwoPointFinishes,
+      player1OnePointFinishes: event.player1OnePointFinishes,
+      player2ThreePointFinishes: event.player2ThreePointFinishes,
+      player2TwoPointFinishes: event.player2TwoPointFinishes,
+      player2OnePointFinishes: event.player2OnePointFinishes,
       winnerEntryId: event.winnerEntryId,
     });
   }

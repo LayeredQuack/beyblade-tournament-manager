@@ -90,6 +90,30 @@ public sealed class TournamentLogicTests
     }
 
     [Fact]
+    public void DroppedSides_PromoteActiveOpponentAndPreserveBracketIdentity()
+    {
+        var planned = new PlannedMatch(
+            Stage: "TopCut",
+            RoundNumber: 3,
+            BracketSlot: 7,
+            Player1EntryId: 20,
+            Player2EntryId: 10,
+            IsBye: false);
+
+        var resolved = Assert.Single(
+            AutomaticByeHandler.CollapseDroppedSides(
+                new[] { planned },
+                new HashSet<long> { 20 }));
+
+        Assert.Equal("TopCut", resolved.Stage);
+        Assert.Equal(3, resolved.RoundNumber);
+        Assert.Equal(7, resolved.BracketSlot);
+        Assert.Equal(10, resolved.Player1EntryId);
+        Assert.Null(resolved.Player2EntryId);
+        Assert.True(resolved.IsBye);
+    }
+
+    [Fact]
     public void DroppedSides_CollapseToByeOrRemoveDoubleDrop()
     {
         var planned = new[]

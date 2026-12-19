@@ -203,28 +203,20 @@ public sealed class RoundProgressionService
       bool throwIfNotReady,
       CancellationToken cancellationToken)
   {
-    var readiness = await GetRoundReadinessAsync(
-        connection, tx, tournamentId, MatchStageValues.Swiss, currentRound, cancellationToken);
+    var roundDescription = $"Round {currentRound}";
+    var isReady = await IsRoundCompleteAsync(
+        connection,
+        tx,
+        tournamentId,
+        MatchStageValues.Swiss,
+        currentRound,
+        roundDescription,
+        $"{roundDescription} has no matches to complete before generating the next round.",
+        throwIfNotReady,
+        cancellationToken);
 
-    if (!readiness.HasMatches)
+    if (!isReady)
     {
-      if (throwIfNotReady)
-      {
-        throw new InvalidOperationException(
-            $"Round {currentRound} has no matches to complete before generating the next round.");
-      }
-
-      return AdvanceResult.NotReady;
-    }
-
-    if (!readiness.IsComplete)
-    {
-      if (throwIfNotReady)
-      {
-        throw new InvalidOperationException(
-            $"Round {currentRound} still has {readiness.IncompleteCount} unfinished match(es).");
-      }
-
       return AdvanceResult.NotReady;
     }
 
@@ -424,28 +416,20 @@ public sealed class RoundProgressionService
       bool throwIfNotReady,
       CancellationToken cancellationToken)
   {
-    var readiness = await GetRoundReadinessAsync(
-        connection, tx, tournamentId, MatchStageValues.TopCut, currentRound, cancellationToken);
+    var roundDescription = $"Knockout round {currentRound}";
+    var isReady = await IsRoundCompleteAsync(
+        connection,
+        tx,
+        tournamentId,
+        MatchStageValues.TopCut,
+        currentRound,
+        roundDescription,
+        $"{roundDescription} has no matches to complete.",
+        throwIfNotReady,
+        cancellationToken);
 
-    if (!readiness.HasMatches)
+    if (!isReady)
     {
-      if (throwIfNotReady)
-      {
-        throw new InvalidOperationException(
-            $"Knockout round {currentRound} has no matches to complete.");
-      }
-
-      return AdvanceResult.NotReady;
-    }
-
-    if (!readiness.IsComplete)
-    {
-      if (throwIfNotReady)
-      {
-        throw new InvalidOperationException(
-            $"Knockout round {currentRound} still has {readiness.IncompleteCount} unfinished match(es).");
-      }
-
       return AdvanceResult.NotReady;
     }
 
@@ -547,7 +531,7 @@ public sealed class RoundProgressionService
   {
     if (includeThirdPlace)
     {
-      var (thirdCount, thirdIncomplete) = await CountRoundMatchesAsync(
+      var thirdPlaceReadiness = await GetRoundReadinessAsync(
           connection,
           tx,
           tournamentId,
@@ -555,7 +539,7 @@ public sealed class RoundProgressionService
           finalRoundNumber,
           cancellationToken);
 
-      if (thirdCount == 0)
+      if (!thirdPlaceReadiness.HasMatches)
       {
         var semis = await LoadCompletedBracketMatchesAsync(
             connection,
@@ -575,7 +559,7 @@ public sealed class RoundProgressionService
           return AdvanceResult.Advanced;
         }
       }
-      else if (thirdIncomplete > 0)
+      else if (!thirdPlaceReadiness.IsComplete)
       {
         return AdvanceResult.NotReady;
       }
@@ -635,6 +619,44 @@ public sealed class RoundProgressionService
         "Created third-place match for tournament {TournamentId} in round {RoundNumber}.",
         tournamentId,
         roundNumber);
+    return true;
+  }
+
+  private static async Task<bool> IsRoundCompleteAsync(
+      SqliteConnection connection,
+      SqliteTransaction tx,
+      long tournamentId,
+      string stage,
+      int roundNumber,
+      string roundDescription,
+      string noMatchesMessage,
+      bool throwIfNotReady,
+      CancellationToken cancellationToken)
+  {
+    var readiness = await GetRoundReadinessAsync(
+        connection, tx, tournamentId, stage, roundNumber, cancellationToken);
+
+    if (!readiness.HasMatches)
+    {
+      if (throwIfNotReady)
+      {
+        throw new InvalidOperationException(noMatchesMessage);
+      }
+
+      return false;
+    }
+
+    if (!readiness.IsComplete)
+    {
+      if (throwIfNotReady)
+      {
+        throw new InvalidOperationException(
+            $"{roundDescription} still has {readiness.IncompleteCount} unfinished match(es).");
+      }
+
+      return false;
+    }
+
     return true;
   }
 

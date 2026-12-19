@@ -1,0 +1,245 @@
+using BeybladeTournamentServer.Data;
+using BeybladeTournamentServer.Services;
+using BeybladeTournamentServer.SocketMessage;
+using BeybladeTournamentServer.TournamentLogic;
+using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
+using Xunit;
+
+namespace BeybladeTournamentServer.Tests;
+
+/// <summary>
+/// Exercises the real SQLite transaction path used when a match result is first recorded
+/// and later corrected. These tests intentionally cover persistence and statistics together;
+/// pure delta arithmetic is covered by MatchStatisticsDeltaTests.
+/// </summary>
+public sealed class MatchResultServiceIntegrationTests
+{
+  [Fact]
+  public async Task CorrectingCompletedMatch_ReversesPreviousResultAndAppliesReplacement()
+  {
+    await using var fixture = await TournamentFixture.CreateAsync();
+    var match = await fixture.GetOpeningMatchAsync();
+
+    await fixture.MatchResults.RecordMatchResultAsync(new RecordMatchResultRequestPayload(
+        fixture.TournamentId,
+        match.MatchId,
+        Player1Points: 3,
+        Player2Points: 2,
+        Player1ThreePointFinishes: 1,
+        Player2TwoPointFinishes: 1));
+
+    await fixture.MatchResults.RecordMatchResultAsync(new RecordMatchResultRequestPayload(
+        fixture.TournamentId,
+        match.MatchId,
+        Player1Points: 1,
+        Player2Points: 3,
+        Player1OnePointFinishes: 1,
+        Player2ThreePointFinishes: 1));
+
+    var player1 = await fixture.GetEntryStatsAsync(match.Player1EntryId);
+    var player2 = await fixture.GetEntryStatsAsync(match.Player2EntryId);
+    var player1Lifetime = await fixture.GetLifetimeStatsAsync(match.Player1Id);
+    var player2Lifetime = await fixture.GetLifetimeStatsAsync(match.Player2Id);
+    var player1LostFinishes = await fixture.GetLifetimeLostFinishesAsync(match.Player1Id);
+    var player2LostFinishes = await fixture.GetLifetimeLostFinishesAsync(match.Player2Id);
+
+    Assert.Equal((0, 1, 1, 3, 0, 0, 1), player1);
+    Assert.Equal((1, 0, 3, 1, 1, 0, 0), player2);
+    Assert.Equal((0, 1, 1, 3, 0, 0, 1), player1Lifetime);
+    Assert.Equal((1, 0, 3, 1, 1, 0, 0), player2Lifetime);
+    Assert.Equal((1, 0, 0), player1LostFinishes);
+    Assert.Equal((0, 0, 1), player2LostFinishes);
+
+    var persisted = await fixture.GetMatchResultAsync(match.MatchId);
+    Assert.Equal((1, 3, 0, 0, 1, 1, 0), persisted);
+  }
+
+  [Fact]
+  public async Task InvalidTiedResult_DoesNotChangePersistedMatchOrStatistics()
+  {
+    await using var fixture = await TournamentFixture.CreateAsync();
+    var match = await fixture.GetOpeningMatchAsync();
+
+    await fixture.MatchResults.RecordMatchResultAsync(new RecordMatchResultRequestPayload(
+        fixture.TournamentId,
+        match.MatchId,
+        Player1Points: 3,
+        Player2Points: 2,
+        Player1ThreePointFinishes: 1,
+        Player2TwoPointFinishes: 1));
+
+    var before = await fixture.GetMatchResultAsync(match.MatchId);
+    var statsBefore = await fixture.GetEntryStatsAsync(match.Player1EntryId);
+
+    await Assert.ThrowsAsync<ArgumentException>(() =>
+        fixture.MatchResults.RecordMatchResultAsync(new RecordMatchResultRequestPayload(
+            fixture.TournamentId,
+            match.MatchId,
+            Player1Points: 2,
+            Player2Points: 2)));
+
+    Assert.Equal(before, await fixture.GetMatchResultAsync(match.MatchId));
+    Assert.Equal(statsBefore, await fixture.GetEntryStatsAsync(match.Player1EntryId));
+  }
+
+  private sealed class TournamentFixture : IAsyncDisposable
+  {
+    private readonly string _directory;
+    private readonly TournamentDbAccess _db;
+    private readonly ILoggerFactory _loggerFactory;
+
+    public long TournamentId { get; }
+    public MatchResultService MatchResults { get; }
+
+    private TournamentFixture(
+        string directory,
+        TournamentDbAccess db,
+        ILoggerFactory loggerFactory,
+        long tournamentId,
+        MatchResultService matchResults)
+    {
+      _directory = directory;
+      _db = db;
+      _loggerFactory = loggerFactory;
+      TournamentId = tournamentId;
+      MatchResults = matchResults;
+    }
+
+    public static async Task<TournamentFixture> CreateAsync()
+    {
+      var directory = Path.Combine(Path.GetTempPath(), "beyblade-tests-" + Guid.NewGuid().ToString("N"));
+      Directory.CreateDirectory(directory);
+      var connectionString = new SqliteConnectionStringBuilder
+      {
+        DataSource = Path.Combine(directory, "tournament.db")
+      }.ToString();
+      var configuration = new ConfigurationBuilder()
+          .AddInMemoryCollection(new Dictionary<string, string?>
+          {
+            ["ConnectionStrings:TournamentDb"] = connectionString
+          })
+          .Build();
+      var loggerFactory = LoggerFactory.Create(_ => { });
+      var db = new TournamentDbAccess(configuration);
+      var initializer = new DatabaseInitializer(configuration, loggerFactory.CreateLogger<DatabaseInitializer>());
+      await initializer.InitializeAsync();
+
+      var swiss = new SwissPairingEngine();
+      var bracket = new SingleEliminationBracketEngine();
+      var query = new TournamentQueryService(db);
+      var progression = new RoundProgressionService(
+          db,
+          query,
+          swiss,
+          bracket,
+          loggerFactory.CreateLogger<RoundProgressionService>());
+      var lifecycle = new TournamentLifecycleService(
+          db,
+          loggerFactory.CreateLogger<TournamentLifecycleService>(),
+          new TournamentFormatPlanner(),
+          swiss,
+          bracket);
+      var created = await lifecycle.CreateTournamentAsync(new StartTournamentRequestPayload(
+          Name: "Integration Test",
+          SwissRoundsTotal: 2,
+          TopCutSize: 2,
+          Players:
+          [
+            new TournamentSetupPlayer("player_one", "Player One"),
+            new TournamentSetupPlayer("player_two", "Player Two")
+          ]));
+      var matchResults = new MatchResultService(
+          db,
+          query,
+          progression,
+          loggerFactory.CreateLogger<MatchResultService>());
+
+      return new TournamentFixture(directory, db, loggerFactory, created.TournamentId, matchResults);
+    }
+
+    public async Task<OpeningMatch> GetOpeningMatchAsync()
+    {
+      await using var connection = await _db.OpenConnectionAsync();
+      await using var command = new SqliteCommand(
+          """
+          SELECT m.id, m.player1_entry_id, m.player2_entry_id, p1.player_id, p2.player_id
+          FROM matches m
+          JOIN tournament_entries p1 ON p1.id = m.player1_entry_id
+          JOIN tournament_entries p2 ON p2.id = m.player2_entry_id
+          WHERE m.tournament_id = @tournamentId AND m.stage = 'Swiss' AND m.round_number = 1
+          LIMIT 1;
+          """, connection);
+      command.Parameters.AddWithValue("@tournamentId", TournamentId);
+      await using var reader = await command.ExecuteReaderAsync();
+      Assert.True(await reader.ReadAsync());
+      return new OpeningMatch(
+          reader.GetInt64(0), reader.GetInt64(1), reader.GetInt64(2),
+          reader.GetInt64(3), reader.GetInt64(4));
+    }
+
+    public Task<(int Wins, int Losses, int PointsGiven, int PointsReceived, int Three, int Two, int One)> GetEntryStatsAsync(long entryId) =>
+        ReadStatsAsync("""
+            SELECT wins, losses, points_given, points_received,
+                   three_point_finishes, two_point_finishes, one_point_finishes
+            FROM tournament_entries WHERE id = @id;
+            """, entryId);
+
+    public Task<(int Wins, int Losses, int PointsGiven, int PointsReceived, int Three, int Two, int One)> GetLifetimeStatsAsync(long playerId) =>
+        ReadStatsAsync("""
+            SELECT wins, losses, points_given, points_received,
+                   three_point_finishes, two_point_finishes, one_point_finishes
+            FROM player_lifetime_stats WHERE player_id = @id;
+            """, playerId);
+
+    public async Task<(int Three, int Two, int One)> GetLifetimeLostFinishesAsync(long playerId)
+    {
+      await using var connection = await _db.OpenConnectionAsync();
+      await using var command = new SqliteCommand(
+          "SELECT three_point_lost, two_point_lost, one_point_lost FROM player_lifetime_stats WHERE player_id = @id;",
+          connection);
+      command.Parameters.AddWithValue("@id", playerId);
+      await using var reader = await command.ExecuteReaderAsync();
+      Assert.True(await reader.ReadAsync());
+      return (reader.GetInt32(0), reader.GetInt32(1), reader.GetInt32(2));
+    }
+
+    private async Task<(int, int, int, int, int, int, int)> ReadStatsAsync(string sql, long id)
+    {
+      await using var connection = await _db.OpenConnectionAsync();
+      await using var command = new SqliteCommand(sql, connection);
+      command.Parameters.AddWithValue("@id", id);
+      await using var reader = await command.ExecuteReaderAsync();
+      Assert.True(await reader.ReadAsync());
+      return (reader.GetInt32(0), reader.GetInt32(1), reader.GetInt32(2), reader.GetInt32(3),
+          reader.GetInt32(4), reader.GetInt32(5), reader.GetInt32(6));
+    }
+
+    public async Task<(int P1, int P2, int P1Three, int P1Two, int P1One, int P2Three, int P2Two)> GetMatchResultAsync(long matchId)
+    {
+      await using var connection = await _db.OpenConnectionAsync();
+      await using var command = new SqliteCommand(
+          """
+          SELECT player1_points, player2_points,
+                 player1_three_point_finishes, player1_two_point_finishes, player1_one_point_finishes,
+                 player2_three_point_finishes, player2_two_point_finishes
+          FROM matches WHERE id = @id;
+          """, connection);
+      command.Parameters.AddWithValue("@id", matchId);
+      await using var reader = await command.ExecuteReaderAsync();
+      Assert.True(await reader.ReadAsync());
+      return (reader.GetInt32(0), reader.GetInt32(1), reader.GetInt32(2), reader.GetInt32(3),
+          reader.GetInt32(4), reader.GetInt32(5), reader.GetInt32(6));
+    }
+
+    public ValueTask DisposeAsync()
+    {
+      _loggerFactory.Dispose();
+      if (Directory.Exists(_directory)) Directory.Delete(_directory, recursive: true);
+      return ValueTask.CompletedTask;
+    }
+  }
+
+  private sealed record OpeningMatch(long MatchId, long Player1EntryId, long Player2EntryId, long Player1Id, long Player2Id);
+}

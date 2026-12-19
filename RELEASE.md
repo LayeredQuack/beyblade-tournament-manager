@@ -18,7 +18,7 @@ The current Jenkinsfile expects a Linux build agent with:
 - `zip` and `tar`
 - Network access to npm and NuGet package feeds
 
-A single Linux agent cross-publishes six self-contained .NET builds: Windows x64/ARM64, Linux x64/ARM64, and macOS x64/ARM64. It does not require six separate physical build machines. macOS signing/notarization and native platform smoke tests are not included yet.
+The pipeline deliberately builds in this order: C# server first (which regenerates `client/src/generated/socket-message/index.ts` from the authoritative C# socket contracts), Angular client second (so it compiles against those fresh contracts), and then six self-contained .NET publishes. The six publish steps pass `-p:SkipTypeGen=true` so they do not rerun the generator after the client has compiled. A single Linux agent cross-publishes six self-contained .NET builds: Windows x64/ARM64, Linux x64/ARM64, and macOS x64/ARM64. It does not require six separate physical build machines. macOS signing/notarization and native platform smoke tests are not included yet.
 
 Configure the Jenkins agent label as `linux && node22 && dotnet10`, configure the GitHub write credential `github-write-token`, and create a Pipeline job pointing at this repository's `Jenkinsfile`. Set the `RELEASE_BRANCH` build parameter to the branch that should receive the next `Version.txt` increment (normally `main`).
 

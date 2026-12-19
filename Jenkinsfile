@@ -16,15 +16,6 @@ pipeline {
     }
 
     stages {
-        stage('Install and build client') {
-            steps {
-                dir('client') {
-                    sh 'npm install --legacy-peer-deps'
-                    sh 'npm run build -- --configuration production'
-                }
-            }
-        }
-
         stage('Read release version') {
             steps {
                 script {
@@ -34,22 +25,45 @@ pipeline {
             }
         }
 
+        stage('Install client dependencies') {
+            steps {
+                dir('client') {
+                    sh 'npm install --legacy-peer-deps'
+                }
+            }
+        }
+
+        stage('Build server and generate socket contracts') {
+            steps {
+                sh 'dotnet build server/BeybladeTournamentServer/BeybladeTournamentServer.csproj --configuration Release'
+            }
+        }
+
+        stage('Build Angular client') {
+            steps {
+                dir('client') {
+                    sh 'npm run build -- --configuration production'
+                }
+            }
+        }
+
         stage('Publish six platform builds') {
             steps {
                 sh '''
                     set -eu
-                    rm -rf dist/releases dist/publish
-                    mkdir -p dist/releases dist/publish
+                    rm -rf dist/releases dist/publish dist/package
+                    mkdir -p dist/releases dist/publish dist/package
 
                     for rid in win-x64 win-arm64 linux-x64 linux-arm64 osx-x64 osx-arm64; do
                       echo "Publishing ${rid}"
-                      dotnet publish server/BeybladeTournamentServer/BeybladeTournamentServer.csproj \\
-                        --configuration Release \\
-                        --runtime "$rid" \\
-                        --self-contained true \\
-                        -p:PublishSingleFile=true \\
-                        -p:IncludeNativeLibrariesForSelfExtract=true \\
-                        -p:EnableCompressionInSingleFile=true \\
+                      dotnet publish server/BeybladeTournamentServer/BeybladeTournamentServer.csproj \
+                        --configuration Release \
+                        --runtime "$rid" \
+                        --self-contained true \
+                        -p:SkipTypeGen=true \
+                        -p:PublishSingleFile=true \
+                        -p:IncludeNativeLibrariesForSelfExtract=true \
+                        -p:EnableCompressionInSingleFile=true \
                         --output "dist/publish/$rid"
 
                       mkdir -p "dist/package/$rid"

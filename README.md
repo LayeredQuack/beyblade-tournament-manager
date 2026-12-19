@@ -248,12 +248,12 @@ Prerequisites: **Node.js 20+** and the **.NET 10 SDK**.
 
 ```bash
 npm run client:install
-npm start                 # ng build → server/www, then dotnet run on :5000
+npm start                 # server build/socket generation → ng build → server on :5000
 ```
 
 Open **http://localhost:5000**.
 
-Live reload uses two processes: `npm run server:run` (API + `/ws` on :5000) and `npm run client:start` (`ng serve` on :4200, proxies `/ws`). Root `package.json` also defines `client:build`, `client:watch`, `server:build`, and `build`.
+Live reload uses two processes: `npm run server:run` (API + `/ws` on :5000) and `npm run client:start` (`ng serve` on :4200, proxies `/ws`). Root `package.json` also defines `client:build`, `client:watch`, `server:build`, and `build`. The root `build` and `start` scripts build the C# server first so the generated TypeScript socket contracts are current before Angular compiles.
 
 Working directory matters for the server: `Angular:BuildPath` is `../www/browser` and SQLite is relative to CWD. `dotnet run --project … --no-launch-profile` uses the csproj directory, which is what you want. The `http` launch profile still lists port 5080; root scripts pass `--no-launch-profile` so only **5000** is used.
 

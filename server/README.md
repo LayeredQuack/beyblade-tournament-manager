@@ -284,4 +284,4 @@ Keep new message names in `SocketMessageTypes` rather than string literals in ha
 dotnet run --project server/BeybladeTournamentServer/BeybladeTournamentServer.csproj --no-launch-profile
 ```
 
-From the repository root that is `npm run server:run` (after `npm run client:build` if `www` is empty).
+From the repository root, `npm start` performs the required build order: it builds the C# server first (regenerating the TypeScript socket contracts), builds Angular into `server/www`, and then starts the server. If running the steps manually, build the server before `npm run client:build`.

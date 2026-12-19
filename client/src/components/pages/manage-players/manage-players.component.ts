@@ -46,6 +46,9 @@ export class ManagePlayersComponent implements OnInit {
   protected readonly players = this.playerService.players;
   protected readonly totalCount = this.playerService.totalCount;
   protected readonly errorMessage = signal<string | null>(null);
+  protected readonly toastMessage = signal<string | null>(null);
+  private toastTimer: ReturnType<typeof setTimeout> | null = null;
+  private createRequestPending = false;
   protected readonly statusMessage = signal<string | null>(null);
 
   protected readonly isConnected = computed(
@@ -75,6 +78,14 @@ export class ManagePlayersComponent implements OnInit {
       .pipe(takeUntilDestroyed())
       .subscribe((message) => {
         this.statusMessage.set(null);
+        if (this.createRequestPending) {
+          this.createRequestPending = false;
+          const isTakenUsername = /already registered|already exists|username.*taken/i.test(message);
+          this.showErrorToast(isTakenUsername
+            ? 'UNABLE TO CREATE BLADER\nusername taken'
+            : `UNABLE TO CREATE BLADER\n${message}`);
+          return;
+        }
         this.errorMessage.set(message);
       });
 
@@ -88,6 +99,7 @@ export class ManagePlayersComponent implements OnInit {
     this.playerService.playerCreated$
       .pipe(takeUntilDestroyed())
       .subscribe((item) => {
+        this.createRequestPending = false;
         this.errorMessage.set(null);
         this.statusMessage.set(`Registered ${item.player.displayName} (@${item.player.username}).`);
       });
@@ -98,6 +110,15 @@ export class ManagePlayersComponent implements OnInit {
     if (this.isConnected()) {
       this.playerService.requestPlayers(null, this.showInactive());
     }
+  }
+
+  private showErrorToast(message: string): void {
+    this.toastMessage.set(message);
+    if (this.toastTimer) clearTimeout(this.toastTimer);
+    this.toastTimer = setTimeout(() => {
+      this.toastMessage.set(null);
+      this.toastTimer = null;
+    }, 5000);
   }
 
   protected toggleSort(key: PlayerSortKey): void {
@@ -130,15 +151,17 @@ export class ManagePlayersComponent implements OnInit {
   }
 
   protected onCreatePlayer(event: PlayerCreateSubmit): void {
+    this.createRequestPending = true;
     const ok = this.playerService.createPlayer(
       event.username,
       event.displayName,
       event.profilePictureUrl
     );
     if (!ok) {
+      this.createRequestPending = false;
       return;
     }
-    this.statusMessage.set('Creating player…');
+    this.statusMessage.set('Creating blader…');
   }
 
   protected onSavePlayer(event: PlayerDisplayNameSaveEvent): void {

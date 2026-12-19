@@ -141,7 +141,7 @@
   <div class="col-lg-7">
     <section class="card bg-dark text-light border-secondary h-100">
       <div class="card-header border-secondary d-flex align-items-center justify-content-between">
-        <span class="fw-semibold">Player Roster</span>
+        <span class="fw-semibold">Blader Roster</span>
         @if (isCreate()) {
         <span class="badge text-bg-secondary">{{ players().length }} Bladers</span>
         } @else {
@@ -153,11 +153,11 @@
         @if (isCreate()) {
         <app-player-picker class="mb-3" [players]="directory()" [excludedUsernames]="rosterUsernames()"
           label="Add from player directory"
-          emptyDirectoryHint="No registered bladers yet. Create them on Manage Players first."
+          emptyDirectoryHint="No registered bladers yet. Create them on Manage Bladers first."
           (selected)="addPlayer($event)" />
         @if (directory().length === 0) {
         <a routerLink="/manage-players" class="btn btn-outline-info btn-sm mb-3">
-          Go to Manage Players
+          Go to Manage Bladers
         </a>
         }
         } @else {

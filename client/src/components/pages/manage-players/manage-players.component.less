@@ -39,3 +39,14 @@ th[aria-sort='ascending'] .sort-btn,
 th[aria-sort='descending'] .sort-btn {
   color: @arena-accent;
 }
+
+
+.blader-error-toast {
+  position: fixed; z-index: 1080; top: 1.25rem; right: 1.25rem;
+  max-width: min(24rem, calc(100vw - 2.5rem)); padding: .9rem 1.1rem;
+  white-space: pre-line; color: #fff; background: #a51d2d;
+  border: 1px solid #ef6574; border-left: 4px solid #ff9aa5;
+  border-radius: .5rem; box-shadow: 0 .75rem 2rem rgba(0,0,0,.45);
+  font-weight: 700; letter-spacing: .02em; animation: blader-toast-in 180ms ease-out;
+}
+@keyframes blader-toast-in { from { opacity: 0; transform: translateY(-.4rem); } to { opacity: 1; transform: translateY(0); } }

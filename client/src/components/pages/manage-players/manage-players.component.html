@@ -1,6 +1,6 @@
 <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4">
   <div>
-    <h2 class="h4 fw-bold mb-1">Manage Players</h2>
+    <h2 class="h4 fw-bold mb-1">Manage Bladers</h2>
     <p class="text-secondary mb-0 small">
       Register bladers here with username and display name. Photos are optional — add or change them later. Tournaments
       only add players from this directory.
@@ -12,10 +12,12 @@
   </span>
 </div>
 
+@if (toastMessage(); as toast) {
+  <div class="blader-error-toast" role="alert" aria-live="assertive">{{ toast }}</div>
+}
+
 @if (errorMessage(); as err) {
-<ngb-alert type="danger" (closed)="errorMessage.set(null)" class="mb-3">
-  {{ err }}
-</ngb-alert>
+  <ngb-alert type="danger" (closed)="errorMessage.set(null)" class="mb-3">{{ err }}</ngb-alert>
 }
 
 @if (statusMessage(); as msg) {
@@ -35,7 +37,6 @@
 }
 
 <div class="d-flex align-items-center gap-2 mb-3">
-  <span class="text-secondary small me-auto">Inactive players are retained for tournament history and can be reactivated.</span>
   <div class="btn-group ms-auto" role="group" aria-label="Player status">
     <button type="button" class="btn btn-outline-info" [class.active]="!showInactive()" (click)="setPlayerView(false)">ACTIVE</button>
     <button type="button" class="btn btn-outline-info" [class.active]="showInactive()" (click)="setPlayerView(true)">INACTIVE</button>
@@ -161,7 +162,7 @@
           <tr>
             <td colspan="13" class="text-center text-secondary py-4">
               @if (players().length === 0) {
-              No players yet. Use Create Player above to register the first blader.
+              No bladers yet. Use Create Blader above to register the first blader.
               } @else {
               No bladers match “{{ searchText() }}”.
               }

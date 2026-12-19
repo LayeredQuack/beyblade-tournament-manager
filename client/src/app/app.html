@@ -30,8 +30,10 @@
           }
         }
 
-        <div ngbDropdown class="settings-menu" placement="bottom-end">
-          <button type="button" class="btn btn-outline-secondary settings-trigger" ngbDropdownToggle
+        <div ngbDropdown class="settings-menu" placement="bottom-end" (openChange)="onSettingsOpenChange($event)">
+          <button type="button" class="btn settings-trigger" ngbDropdownToggle
+            [class.spin-open]="settingsAnimation() === 'open'"
+            [class.spin-close]="settingsAnimation() === 'close'"
             aria-label="Settings" title="Settings">
             <span aria-hidden="true">⚙</span>
           </button>

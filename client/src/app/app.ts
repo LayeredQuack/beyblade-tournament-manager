@@ -24,11 +24,12 @@ export class App implements OnInit {
   protected readonly title = 'Beyblade Tournament Manager';
   protected readonly subtitle = 'Match Organizer';
   protected readonly serverVersion = signal('Connecting…');
+  protected readonly settingsAnimation = signal<'open' | 'close' | ''>('');
 
   protected readonly tabs: NavTab[] = [
     { id: 'bracket', label: 'Bracket Page', path: '/bracket' },
     { id: 'manage-tournament', label: 'Manage Tournament', path: '/manage-tournament' },
-    { id: 'manage-players', label: 'Manage Players', path: '/manage-players' },
+    { id: 'manage-players', label: 'Manage Bladers', path: '/manage-players' },
     { id: 'history', label: 'Tournament History', path: '/history' }
   ];
 
@@ -36,6 +37,11 @@ export class App implements OnInit {
     this.ws.status$,
     { initialValue: 'disconnected' }
   );
+
+  protected onSettingsOpenChange(isOpen: boolean): void {
+    this.settingsAnimation.set(isOpen ? 'open' : 'close');
+    setTimeout(() => this.settingsAnimation.set(''), 360);
+  }
 
   ngOnInit(): void {
     this.ws.messages$

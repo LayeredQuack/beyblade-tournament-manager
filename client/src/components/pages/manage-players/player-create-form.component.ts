@@ -1,4 +1,4 @@
-import { Component, inject, output, signal } from '@angular/core';
+import { Component, computed, inject, output, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ProfilePictureService } from '../../../services/profile-picture.service';
 import { validatePlayerName, validateUsername } from '../../../utils/username-validation';
@@ -23,6 +23,7 @@ export class PlayerCreateFormComponent {
   readonly submitted = output<PlayerCreateSubmit>();
 
   protected readonly username = signal('');
+  protected readonly isUsernameValid = computed(() => validateUsername(this.username()).valid);
   protected readonly displayName = signal('');
   protected readonly previewUrl = signal<string | null>(null);
   protected readonly pictureName = signal<string | null>(null);
@@ -64,6 +65,8 @@ export class PlayerCreateFormComponent {
   }
 
   protected async submit(fileInput: HTMLInputElement): Promise<void> {
+    if (this.isSaving()) return;
+
     const userCheck = validateUsername(this.username());
     if (!userCheck.valid) {
       this.fieldError.set(userCheck.error ?? 'Please enter a valid username.');

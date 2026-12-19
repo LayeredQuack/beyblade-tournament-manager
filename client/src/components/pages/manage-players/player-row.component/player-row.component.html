@@ -79,6 +79,10 @@
     <button type="button" class="btn btn-success btn-sm fw-semibold" [disabled]="isSaving()" (click)="onSave()">
       {{ isSaving() ? '…' : 'SAVE' }}
     </button>
+    <button type="button" class="btn btn-sm" [class.btn-outline-danger]="!isInactiveView()"
+      [class.btn-outline-success]="isInactiveView()" [disabled]="isSaving()" (click)="toggleStatus.emit(item())">
+      {{ isInactiveView() ? 'REACTIVATE' : 'DEACTIVATE' }}
+    </button>
     <button type="button" class="btn btn-outline-secondary btn-sm" [disabled]="isSaving()" (click)="onCancel()">
       CANCEL
     </button>
@@ -87,10 +91,6 @@
   <div class="d-inline-flex gap-1">
     <button type="button" class="btn btn-outline-light btn-sm" title="Edit display name and photo"
       aria-label="Edit {{ item().player.username }}" (click)="enterEdit()">📝</button>
-    <button type="button" class="btn btn-sm" [class.btn-outline-danger]="!isInactiveView()"
-      [class.btn-outline-success]="isInactiveView()" (click)="toggleStatus.emit(item())">
-      {{ isInactiveView() ? 'REACTIVATE' : 'DEACTIVATE' }}
-    </button>
   </div>
   }
 </td>

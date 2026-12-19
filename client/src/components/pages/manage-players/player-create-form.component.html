@@ -1,5 +1,5 @@
 <section class="card bg-dark text-light border-secondary mb-4">
-  <div class="card-header border-secondary fw-semibold">Create Player</div>
+  <div class="card-header border-secondary fw-semibold">Create Blader</div>
   <div class="card-body">
     <p class="text-secondary small mb-3">
       Username is identity and cannot change later. A profile picture is optional —
@@ -50,8 +50,8 @@
         }
 
         <div class="d-flex justify-content-end mt-3">
-          <button type="button" class="btn btn-primary fw-semibold" [disabled]="isSaving()" (click)="submit(fileInput)">
-            {{ isSaving() ? saveLabel() : 'Create Player' }}
+          <button type="button" class="btn btn-primary fw-semibold" [disabled]="isSaving() || !isUsernameValid()" (click)="submit(fileInput)">
+            {{ isSaving() ? saveLabel() : 'Create Blader' }}
           </button>
         </div>
       </div>

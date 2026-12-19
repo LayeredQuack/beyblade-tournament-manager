@@ -63,7 +63,28 @@
   justify-content: center;
   font-size: 1.2rem;
   line-height: 1;
+  padding: 0;
+  color: @arena-muted;
+  border: 0;
+  box-shadow: none !important;
+  background: transparent;
+
+  &:hover, &:focus, &:active {
+    color: @arena-text-bright;
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+  }
+
+  &::after { display: none !important; }
+
+  span { display: inline-block; transform-origin: 50% 50%; }
+  &.spin-open span { animation: settings-spin-open 340ms ease-out; }
+  &.spin-close span { animation: settings-spin-close 340ms ease-out; }
 }
+
+@keyframes settings-spin-open { from { transform: rotate(0deg); } to { transform: rotate(90deg); } }
+@keyframes settings-spin-close { from { transform: rotate(90deg); } to { transform: rotate(0deg); } }
 
 .settings-dropdown {
   min-width: 15rem;

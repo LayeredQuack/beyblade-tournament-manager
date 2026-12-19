@@ -48,6 +48,95 @@ public sealed class TournamentQueryService
     return snapshots;
   }
 
+
+  public async Task<PastTournamentsLoadedResponsePayload> GetPastTournamentsAsync(
+      GetPastTournamentsRequestPayload? request,
+      CancellationToken cancellationToken = default)
+  {
+    var limit = Math.Clamp(request?.Limit ?? 20, 1, 100);
+    var offset = Math.Max(request?.Offset ?? 0, 0);
+    await using var connection = await _db.OpenConnectionAsync(cancellationToken);
+
+    const string countSql = "SELECT COUNT(*) FROM tournaments WHERE status = @completedStatus;";
+    int totalCount;
+    await using (var countCommand = new SqliteCommand(countSql, connection))
+    {
+      countCommand.Parameters.AddWithValue("@completedStatus", TournamentStatusValues.Completed);
+      totalCount = Convert.ToInt32(await countCommand.ExecuteScalarAsync(cancellationToken));
+    }
+
+    const string sql = """
+        SELECT t.id, t.name, t.status, t.swiss_rounds_total, t.current_round,
+               t.top_cut_size, COUNT(te.id) AS player_count, t.created_at,
+               t.completed_at, t.include_third_place_match
+        FROM tournaments t
+        LEFT JOIN tournament_entries te ON te.tournament_id = t.id
+        WHERE t.status = @completedStatus
+        GROUP BY t.id
+        ORDER BY COALESCE(t.completed_at, t.created_at) DESC, t.id DESC
+        LIMIT @limit OFFSET @offset;
+        """;
+
+    var tournaments = new List<TournamentSummary>();
+    await using (var command = new SqliteCommand(sql, connection))
+    {
+      command.Parameters.AddWithValue("@completedStatus", TournamentStatusValues.Completed);
+      command.Parameters.AddWithValue("@limit", limit);
+      command.Parameters.AddWithValue("@offset", offset);
+      await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+      while (await reader.ReadAsync(cancellationToken))
+      {
+        tournaments.Add(new TournamentSummary(
+            Id: reader.GetInt64(0),
+            Name: reader.GetString(1),
+            Status: reader.GetString(2),
+            SwissRoundsTotal: reader.GetInt32(3),
+            CurrentRound: reader.GetInt32(4),
+            TopCutSize: reader.GetInt32(5),
+            PlayerCount: reader.GetInt32(6),
+            CreatedAt: ParseTimestamp(reader.GetString(7)),
+            CompletedAt: reader.IsDBNull(8) ? null : ParseTimestamp(reader.GetString(8)),
+            IncludeThirdPlaceMatch: reader.GetInt32(9) != 0));
+      }
+    }
+
+    return new PastTournamentsLoadedResponsePayload(tournaments, totalCount, limit, offset);
+  }
+
+  public async Task<NextMatchLoadedResponsePayload> GetNextMatchAsync(
+      long tournamentId,
+      CancellationToken cancellationToken = default)
+  {
+    var snapshot = await GetTournamentAsync(tournamentId, cancellationToken);
+    var nextMatch = snapshot?.Matches
+        .Where(match => !match.IsCompleted && !match.IsBye && match.Player2 is not null)
+        .OrderBy(match => match.RoundNumber)
+        .ThenBy(match => match.BracketSlot)
+        .ThenBy(match => match.Id)
+        .FirstOrDefault();
+
+    if (snapshot is null)
+    {
+      throw new KeyNotFoundException($"Tournament with ID {tournamentId} not found.");
+    }
+
+    var status = nextMatch is not null
+        ? NextMatchStatusValues.MatchAvailable
+        : snapshot.Tournament.Status == TournamentStatusValues.Completed
+            ? NextMatchStatusValues.TournamentCompleted
+            : snapshot.Tournament.Status == TournamentStatusValues.Swiss &&
+              snapshot.Tournament.CurrentRound < snapshot.Tournament.SwissRoundsTotal
+                ? NextMatchStatusValues.NextRoundRequired
+                : snapshot.Tournament.Status == TournamentStatusValues.Swiss && snapshot.Tournament.TopCutSize > 0
+                    ? NextMatchStatusValues.TopCutRequired
+                    : NextMatchStatusValues.RoundComplete;
+
+    return new NextMatchLoadedResponsePayload(tournamentId, status, nextMatch);
+  }
+
+  private static DateTimeOffset ParseTimestamp(string value) =>
+      DateTimeOffset.TryParse(value, out var parsed) ? parsed : DateTimeOffset.MinValue;
+
   public async Task<TournamentSnapshot?> GetTournamentAsync(
       long tournamentId,
       CancellationToken cancellationToken = default)
@@ -63,7 +152,9 @@ public sealed class TournamentQueryService
                 t.current_round,
                 t.top_cut_size,
                 COUNT(te.id) AS player_count,
-                t.include_third_place_match
+                t.include_third_place_match,
+                t.created_at,
+                t.completed_at
             FROM tournaments t
             LEFT JOIN tournament_entries te ON te.tournament_id = t.id
             WHERE t.id = @tournamentId
@@ -85,8 +176,8 @@ public sealed class TournamentQueryService
             CurrentRound: reader.GetInt32(4),
             TopCutSize: reader.GetInt32(5),
             PlayerCount: reader.GetInt32(6),
-            CreatedAt: DateTimeOffset.UtcNow,
-            CompletedAt: null,
+            CreatedAt: ParseTimestamp(reader.GetString(8)),
+            CompletedAt: reader.IsDBNull(9) ? null : ParseTimestamp(reader.GetString(9)),
             IncludeThirdPlaceMatch: reader.GetInt32(7) != 0
         );
       }

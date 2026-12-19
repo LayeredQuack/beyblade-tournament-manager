@@ -57,6 +57,45 @@ public sealed class MatchResultServiceIntegrationTests
   }
 
   [Fact]
+  public async Task QueryService_ReturnsNextMatchAndPagedPastTournamentResults()
+  {
+    await using var fixture = await TournamentFixture.CreateAsync();
+
+    var next = await fixture.Query.GetNextMatchAsync(fixture.TournamentId);
+    Assert.Equal(NextMatchStatusValues.MatchAvailable, next.Status);
+    Assert.NotNull(next.NextMatch);
+    Assert.Equal(fixture.TournamentId, next.NextMatch.TournamentId);
+
+    await using (var connection = await fixture.OpenConnectionAsync())
+    {
+      await using var command = new SqliteCommand(
+          "UPDATE tournaments SET status = @status, completed_at = CURRENT_TIMESTAMP WHERE id = @id;", connection);
+      command.Parameters.AddWithValue("@status", TournamentStatusValues.Completed);
+      command.Parameters.AddWithValue("@id", fixture.TournamentId);
+      await command.ExecuteNonQueryAsync();
+    }
+
+    await using (var connection = await fixture.OpenConnectionAsync())
+    {
+      await using var command = new SqliteCommand(
+          "UPDATE matches SET is_completed = 1 WHERE tournament_id = @id;", connection);
+      command.Parameters.AddWithValue("@id", fixture.TournamentId);
+      await command.ExecuteNonQueryAsync();
+    }
+
+    var past = await fixture.Query.GetPastTournamentsAsync(new GetPastTournamentsRequestPayload(Limit: 1, Offset: 0));
+    Assert.Equal(1, past.TotalCount);
+    Assert.Single(past.Tournaments);
+    Assert.Equal(fixture.TournamentId, past.Tournaments[0].Id);
+    Assert.Equal(1, past.Limit);
+    Assert.Equal(0, past.Offset);
+
+    var completedNext = await fixture.Query.GetNextMatchAsync(fixture.TournamentId);
+    Assert.Equal(NextMatchStatusValues.TournamentCompleted, completedNext.Status);
+    Assert.Null(completedNext.NextMatch);
+  }
+
+  [Fact]
   public async Task InvalidTiedResult_DoesNotChangePersistedMatchOrStatistics()
   {
     await using var fixture = await TournamentFixture.CreateAsync();
@@ -92,19 +131,22 @@ public sealed class MatchResultServiceIntegrationTests
 
     public long TournamentId { get; }
     public MatchResultService MatchResults { get; }
+    public TournamentQueryService Query { get; }
 
     private TournamentFixture(
         string directory,
         TournamentDbAccess db,
         ILoggerFactory loggerFactory,
         long tournamentId,
-        MatchResultService matchResults)
+        MatchResultService matchResults,
+        TournamentQueryService query)
     {
       _directory = directory;
       _db = db;
       _loggerFactory = loggerFactory;
       TournamentId = tournamentId;
       MatchResults = matchResults;
+      Query = query;
     }
 
     public static async Task<TournamentFixture> CreateAsync()
@@ -156,8 +198,10 @@ public sealed class MatchResultServiceIntegrationTests
           progression,
           loggerFactory.CreateLogger<MatchResultService>());
 
-      return new TournamentFixture(directory, db, loggerFactory, created.TournamentId, matchResults);
+      return new TournamentFixture(directory, db, loggerFactory, created.TournamentId, matchResults, query);
     }
+
+    public Task<SqliteConnection> OpenConnectionAsync() => _db.OpenConnectionAsync();
 
     public async Task<OpeningMatch> GetOpeningMatchAsync()
     {

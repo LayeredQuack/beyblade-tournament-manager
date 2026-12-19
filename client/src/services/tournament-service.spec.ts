@@ -9,6 +9,7 @@ describe("TournamentService", () => {
   let service: TournamentService;
   let messages: Subject<string>;
   let status: BehaviorSubject<ConnectionStatus>;
+  let sendJson: ReturnType<typeof vi.fn>;
 
   function summary(id: number): TournamentSummary {
     return {
@@ -32,6 +33,7 @@ describe("TournamentService", () => {
   beforeEach(() => {
     messages = new Subject<string>();
     status = new BehaviorSubject<ConnectionStatus>("disconnected");
+    sendJson = vi.fn();
     TestBed.configureTestingModule({
       providers: [
         TournamentService,
@@ -40,7 +42,7 @@ describe("TournamentService", () => {
           useValue: {
             messages$: messages.asObservable(),
             status$: status.asObservable(),
-            sendJson: vi.fn(),
+            sendJson,
             send: vi.fn(),
             connect: vi.fn(),
           },
@@ -78,6 +80,48 @@ describe("TournamentService", () => {
 
     expect(service.currentTournament()?.tournament.id).toBe(2);
     expect(service.selectedTournamentId()).toBe(2);
+  });
+
+
+  it("requests past tournaments and the next match using their canonical message types", () => {
+    service.requestPastTournaments(15, 30);
+    service.requestNextMatch(42);
+
+    expect(sendJson).toHaveBeenNthCalledWith(1, expect.objectContaining({
+      type: SocketMessageTypes.getPastTournaments,
+      payload: { limit: 15, offset: 30 },
+    }));
+    expect(sendJson).toHaveBeenNthCalledWith(2, expect.objectContaining({
+      type: SocketMessageTypes.getNextMatch,
+      payload: { tournamentId: 42 },
+    }));
+  });
+
+  it("stores responses for past tournaments and next-match queries", () => {
+    messages.next(JSON.stringify({
+      type: SocketMessageTypes.pastTournamentsLoaded,
+      requestId: null,
+      payload: { tournaments: [summary(7)], totalCount: 1, limit: 20, offset: 0 },
+    }));
+    messages.next(JSON.stringify({
+      type: SocketMessageTypes.nextMatchLoaded,
+      requestId: null,
+      payload: { tournamentId: 7, status: "match-available", nextMatch: null },
+    }));
+
+    expect(service.pastTournaments()?.tournaments[0].id).toBe(7);
+    expect(service.nextMatch()?.tournamentId).toBe(7);
+  });
+
+  it("applies unsolicited tournament-changed broadcasts", () => {
+    service.selectTournament(3);
+    messages.next(JSON.stringify({
+      type: SocketMessageTypes.tournamentChanged,
+      requestId: null,
+      payload: { changeType: "player-dropped", tournament: snapshot(3) },
+    }));
+
+    expect(service.currentTournament()?.tournament.id).toBe(3);
   });
 
   it("clears the previous detail while a different tournament is loading", () => {

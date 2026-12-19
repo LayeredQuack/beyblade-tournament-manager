@@ -9,6 +9,10 @@ import {
 import {
   ActiveTournamentsLoadedResponsePayload,
   CreatedTournamentResult,
+  GetNextMatchRequestPayload,
+  GetPastTournamentsRequestPayload,
+  NextMatchLoadedResponsePayload,
+  PastTournamentsLoadedResponsePayload,
   DropTournamentPlayerRequestPayload,
   GetTournamentRequestPayload,
   RecordMatchResultRequestPayload,
@@ -80,6 +84,8 @@ export class TournamentService {
   private readonly errorSubject = new Subject<string>();
 
   readonly activeTournaments = signal<TournamentSummary[]>([]);
+  readonly pastTournaments = signal<PastTournamentsLoadedResponsePayload | null>(null);
+  readonly nextMatch = signal<NextMatchLoadedResponsePayload | null>(null);
   readonly selectedTournamentId = signal<number | null>(null);
   readonly currentTournament = signal<TournamentSnapshot | null>(null);
   readonly connectionStatus = signal<ConnectionStatus>('disconnected');
@@ -115,6 +121,20 @@ export class TournamentService {
       SocketMessageTypes.getActiveTournaments,
       {}
     );
+  }
+
+  requestPastTournaments(limit = 20, offset = 0): void {
+    const payload: GetPastTournamentsRequestPayload = {
+      limit: Math.max(1, Math.min(100, Math.trunc(limit))),
+      offset: Math.max(0, Math.trunc(offset)),
+    };
+    this.sendEnvelope(SocketMessageTypes.getPastTournaments, payload);
+  }
+
+  requestNextMatch(tournamentId: number): void {
+    if (!Number.isFinite(tournamentId) || tournamentId <= 0) return;
+    const payload: GetNextMatchRequestPayload = { tournamentId };
+    this.sendEnvelope(SocketMessageTypes.getNextMatch, payload);
   }
 
   requestTournamentDetail(tournamentId: number): void {
@@ -333,6 +353,22 @@ export class TournamentService {
       }
 
       switch (envelope.type) {
+        case SocketMessageTypes.pastTournamentsLoaded: {
+          const payload = envelope.payload as PastTournamentsLoadedResponsePayload | undefined;
+          if (payload && Array.isArray(payload.tournaments)) {
+            this.pastTournaments.set(payload);
+          }
+          return;
+        }
+
+        case SocketMessageTypes.nextMatchLoaded: {
+          const payload = envelope.payload as NextMatchLoadedResponsePayload | undefined;
+          if (payload && Number.isFinite(payload.tournamentId)) {
+            this.nextMatch.set(payload);
+          }
+          return;
+        }
+
         case SocketMessageTypes.activeTournamentsLoaded: {
           const payload = envelope.payload as ActiveTournamentsLoadedResponsePayload | undefined;
           const snapshots = Array.isArray(payload?.tournaments) ? payload.tournaments : [];

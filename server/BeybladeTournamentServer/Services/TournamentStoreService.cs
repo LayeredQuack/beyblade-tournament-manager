@@ -28,6 +28,16 @@ public sealed class TournamentStoreService
         CancellationToken cancellationToken = default) =>
         _queryService.GetActiveTournamentsAsync(cancellationToken);
 
+    public Task<PastTournamentsLoadedResponsePayload> GetPastTournamentsAsync(
+        GetPastTournamentsRequestPayload? request,
+        CancellationToken cancellationToken = default) =>
+        _queryService.GetPastTournamentsAsync(request, cancellationToken);
+
+    public Task<NextMatchLoadedResponsePayload> GetNextMatchAsync(
+        long tournamentId,
+        CancellationToken cancellationToken = default) =>
+        _queryService.GetNextMatchAsync(tournamentId, cancellationToken);
+
     public Task<TournamentSnapshot?> GetTournamentAsync(
         long tournamentId,
         CancellationToken cancellationToken = default) =>

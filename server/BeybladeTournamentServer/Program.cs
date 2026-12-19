@@ -23,6 +23,7 @@ builder.Services.AddSingleton<TournamentEditService>();
 builder.Services.AddSingleton<TournamentStoreService>();
 builder.Services.AddSingleton<PlayerDirectoryService>();
 builder.Services.AddSingleton<ProfilePictureStorage>();
+builder.Services.AddSingleton<WebSocketConnectionManager>();
 
 // CORS (needed while developing or if you ever host Angular separately)
 builder.Services.AddCors(options =>
@@ -113,10 +114,14 @@ app.Map("/ws", async context =>
 
     var storeService = context.RequestServices.GetRequiredService<TournamentStoreService>();
     var playerDirectory = context.RequestServices.GetRequiredService<PlayerDirectoryService>();
+    var connections = context.RequestServices.GetRequiredService<WebSocketConnectionManager>();
+    var connectionId = connections.Register(webSocket);
     var buffer = new byte[1024 * 4];
 
-    while (webSocket.State == WebSocketState.Open)
+    try
     {
+      while (webSocket.State == WebSocketState.Open && !context.RequestAborted.IsCancellationRequested)
+      {
         var result = await webSocket.ReceiveAsync(
             new ArraySegment<byte>(buffer), context.RequestAborted);
 
@@ -137,20 +142,32 @@ app.Map("/ws", async context =>
                 message,
                 storeService,
                 playerDirectory,
+                connections,
+                connectionId,
                 app.Logger,
+                app.Lifetime.ApplicationStopping,
                 context.RequestAborted);
 
-            await webSocket.SendAsync(
-                new ArraySegment<byte>(Encoding.UTF8.GetBytes(response)),
-                WebSocketMessageType.Text,
-                endOfMessage: true,
-                CancellationToken.None);
+            await connections.SendAsync(connectionId, response, context.RequestAborted);
         }
 
         if (result.MessageType == WebSocketMessageType.Binary)
         {
             app.Logger.LogInformation("Received binary message of length: {Length}", result.Count);
         }
+      }
+    }
+    catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
+    {
+      // Expected when the client disconnects or the request is aborted.
+    }
+    catch (WebSocketException ex)
+    {
+      app.Logger.LogDebug(ex, "WebSocket connection {ConnectionId} closed unexpectedly", connectionId);
+    }
+    finally
+    {
+      await connections.UnregisterAsync(connectionId);
     }
 });
 
@@ -279,11 +296,27 @@ static long ExtractTournamentId(JsonElement root, JsonSerializerOptions options)
     return 0;
 }
 
+static async Task BroadcastTournamentChangedAsync(
+    WebSocketConnectionManager connections,
+    Guid originatingConnectionId,
+    string changeType,
+    TournamentSnapshot snapshot,
+    JsonSerializerOptions options,
+    CancellationToken cancellationToken)
+{
+    var payload = new TournamentChangedEventPayload(changeType, snapshot);
+    var message = SerializeEnvelope(SocketMessageTypes.TournamentChanged, payload, options);
+    await connections.BroadcastAsync(message, originatingConnectionId, cancellationToken);
+}
+
 static async Task<string> HandleTextMessageAsync(
     string message,
     TournamentStoreService storeService,
     PlayerDirectoryService playerDirectory,
+    WebSocketConnectionManager connections,
+    Guid connectionId,
     ILogger logger,
+    CancellationToken broadcastCancellationToken,
     CancellationToken cancellationToken)
 {
     var jsonOptions = new JsonSerializerOptions
@@ -303,6 +336,30 @@ static async Task<string> HandleTextMessageAsync(
             message,
             jsonOptions);
         requestId = envelope?.RequestId;
+
+        if (string.Equals(envelope?.Type, SocketMessageTypes.GetPastTournaments, StringComparison.OrdinalIgnoreCase))
+        {
+            var request = DeserializePayload<GetPastTournamentsRequestPayload>(
+                envelope, root, message, jsonOptions);
+            var loaded = await storeService.GetPastTournamentsAsync(request, cancellationToken);
+            return SerializeEnvelope(SocketMessageTypes.PastTournamentsLoaded, loaded, jsonOptions, requestId);
+        }
+
+        if (string.Equals(envelope?.Type, SocketMessageTypes.GetNextMatch, StringComparison.OrdinalIgnoreCase))
+        {
+            var request = DeserializePayload<GetNextMatchRequestPayload>(
+                envelope, root, message, jsonOptions);
+            var tournamentId = request?.TournamentId > 0
+                ? request.TournamentId
+                : ExtractTournamentId(root, jsonOptions);
+            if (tournamentId <= 0)
+            {
+                return SerializeError("INVALID_TOURNAMENT_ID", "Tournament ID must be a positive integer.", jsonOptions, requestId);
+            }
+
+            var loaded = await storeService.GetNextMatchAsync(tournamentId, cancellationToken);
+            return SerializeEnvelope(SocketMessageTypes.NextMatchLoaded, loaded, jsonOptions, requestId);
+        }
 
         if (string.Equals(envelope?.Type, SocketMessageTypes.GetActiveTournaments, StringComparison.OrdinalIgnoreCase))
         {
@@ -332,6 +389,12 @@ static async Task<string> HandleTextMessageAsync(
             }
 
             var created = await storeService.CreateTournamentAsync(startRequest, cancellationToken);
+            var createdSnapshot = await storeService.GetTournamentAsync(created.TournamentId, cancellationToken);
+            if (createdSnapshot is not null)
+            {
+                await BroadcastTournamentChangedAsync(connections, connectionId,
+                    TournamentChangeTypeValues.TournamentCreated, createdSnapshot, jsonOptions, broadcastCancellationToken);
+            }
 
             return SerializeEnvelope(
                 SocketMessageTypes.TournamentCreated,
@@ -389,6 +452,11 @@ static async Task<string> HandleTextMessageAsync(
             }
 
             var updatedSnapshot = await storeService.RecordMatchResultAsync(matchRequest, cancellationToken);
+            var changeType = updatedSnapshot.Tournament.Status == TournamentStatusValues.Completed
+                ? TournamentChangeTypeValues.TournamentCompleted
+                : TournamentChangeTypeValues.MatchResultRecorded;
+            await BroadcastTournamentChangedAsync(connections, connectionId, changeType,
+                updatedSnapshot, jsonOptions, broadcastCancellationToken);
 
             return SerializeEnvelope(
                 SocketMessageTypes.TournamentState,
@@ -419,6 +487,13 @@ static async Task<string> HandleTextMessageAsync(
             }
 
             var updatedSnapshot = await storeService.GenerateNextRoundAsync(tournamentId, cancellationToken);
+            var changeType = updatedSnapshot.Tournament.Status == TournamentStatusValues.TopCut
+                ? TournamentChangeTypeValues.TopCutStarted
+                : updatedSnapshot.Tournament.Status == TournamentStatusValues.Completed
+                    ? TournamentChangeTypeValues.TournamentCompleted
+                    : TournamentChangeTypeValues.RoundGenerated;
+            await BroadcastTournamentChangedAsync(connections, connectionId, changeType,
+                updatedSnapshot, jsonOptions, broadcastCancellationToken);
 
             return SerializeEnvelope(
                 SocketMessageTypes.TournamentState,
@@ -445,6 +520,8 @@ static async Task<string> HandleTextMessageAsync(
             }
 
             var updatedSnapshot = await storeService.UpdateTournamentAsync(updateRequest, cancellationToken);
+            await BroadcastTournamentChangedAsync(connections, connectionId,
+                TournamentChangeTypeValues.TournamentUpdated, updatedSnapshot, jsonOptions, broadcastCancellationToken);
 
             return SerializeEnvelope(
                 SocketMessageTypes.TournamentState,
@@ -471,6 +548,8 @@ static async Task<string> HandleTextMessageAsync(
             }
 
             var updatedSnapshot = await storeService.DropTournamentPlayerAsync(dropRequest, cancellationToken);
+            await BroadcastTournamentChangedAsync(connections, connectionId,
+                TournamentChangeTypeValues.PlayerDropped, updatedSnapshot, jsonOptions, broadcastCancellationToken);
 
             return SerializeEnvelope(
                 SocketMessageTypes.TournamentState,
@@ -497,6 +576,8 @@ static async Task<string> HandleTextMessageAsync(
             }
 
             var updatedSnapshot = await storeService.SwapTournamentPlayerAsync(swapRequest, cancellationToken);
+            await BroadcastTournamentChangedAsync(connections, connectionId,
+                TournamentChangeTypeValues.PlayerSwapped, updatedSnapshot, jsonOptions, broadcastCancellationToken);
 
             return SerializeEnvelope(
                 SocketMessageTypes.TournamentState,

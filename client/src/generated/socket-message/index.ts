@@ -47,6 +47,7 @@ export const SocketMessageTypes = {
   getPlayers: 'get-players',
   createPlayer: 'create-player',
   updatePlayer: 'update-player',
+  setPlayerDisabled: 'set-player-disabled',
   getPastTournaments: 'get-past-tournaments',
   getActiveTournaments: 'get-active-tournaments',
   getTournament: 'get-tournament',
@@ -76,6 +77,7 @@ export interface PlayerProfile {
   displayName: string;
   profilePictureUrl: string | null;
   createdAt: string;
+  isDisabled: boolean;
 }
 
 export interface PlayerRecord {
@@ -117,6 +119,7 @@ export interface GetPlayersRequestPayload {
   limit: number | null;
   offset: number | null;
   includeRecords: boolean | null;
+  isDisabled: boolean | null;
 }
 
 export interface CreatePlayerRequestPayload {
@@ -129,6 +132,11 @@ export interface UpdatePlayerRequestPayload {
   playerId: number;
   displayName: string;
   profilePictureUrl: string | null;
+}
+
+export interface SetPlayerDisabledRequestPayload {
+  playerId: number;
+  isDisabled: boolean;
 }
 
 export interface GetPastTournamentsRequestPayload {

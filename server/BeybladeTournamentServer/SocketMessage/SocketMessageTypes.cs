@@ -13,6 +13,7 @@ public static class SocketMessageTypes
     public const string GetPlayers = "get-players";
     public const string CreatePlayer = "create-player";
     public const string UpdatePlayer = "update-player";
+    public const string SetPlayerDisabled = "set-player-disabled";
 
     public const string GetPastTournaments = "get-past-tournaments";
     public const string GetActiveTournaments = "get-active-tournaments";

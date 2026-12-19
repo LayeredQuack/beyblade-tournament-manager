@@ -629,6 +629,15 @@ static async Task<string> HandleTextMessageAsync(
                 requestId);
         }
 
+        if (string.Equals(envelope?.Type, SocketMessageTypes.SetPlayerDisabled, StringComparison.OrdinalIgnoreCase))
+        {
+            var setDisabledRequest = DeserializePayload<SetPlayerDisabledRequestPayload>(envelope, root, message, jsonOptions);
+            if (setDisabledRequest is null)
+                return SerializeError("INVALID_PAYLOAD", "Invalid set-player-disabled payload.", jsonOptions, requestId);
+            var changed = await playerDirectory.SetPlayerDisabledAsync(setDisabledRequest, cancellationToken);
+            return SerializeEnvelope(SocketMessageTypes.PlayerUpdated, changed, jsonOptions, requestId);
+        }
+
         if (string.Equals(envelope?.Type, SocketMessageTypes.CreatePlayer, StringComparison.OrdinalIgnoreCase))
         {
             var createPlayerRequest = DeserializePayload<CreatePlayerRequestPayload>(

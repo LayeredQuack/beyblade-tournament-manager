@@ -604,7 +604,7 @@ public sealed class TournamentEditService
       CancellationToken cancellationToken)
   {
     await using (var selectCmd = new SqliteCommand(
-        "SELECT id FROM players WHERE username = @username LIMIT 1;",
+        "SELECT CASE WHEN is_disabled = 1 THEN -id ELSE id END FROM players WHERE username = @username LIMIT 1;",
         connection,
         tx))
     {
@@ -613,6 +613,7 @@ public sealed class TournamentEditService
       if (existing is not null && existing is not DBNull)
       {
         var playerId = Convert.ToInt32(existing);
+        if (playerId < 0) throw new InvalidOperationException($"Player '{username}' is inactive and cannot be added to a new tournament.");
         await using var updateCmd = new SqliteCommand(
             "UPDATE players SET display_name = @displayName WHERE id = @id;",
             connection,

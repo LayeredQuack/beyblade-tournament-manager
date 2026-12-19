@@ -13,6 +13,7 @@ import {
   SocketErrorResponsePayload,
   SocketMessageTypes,
   UpdatePlayerRequestPayload,
+  SetPlayerDisabledRequestPayload,
 } from '../generated/socket-message/index';
 
 export interface UpdatePlayerInput {
@@ -34,6 +35,7 @@ export class PlayerService {
 
   readonly players = signal<PlayerListItem[]>([]);
   readonly totalCount = signal(0);
+  private requestedIsDisabled: boolean | null = false;
   readonly connectionStatus = signal<ConnectionStatus>('disconnected');
 
   readonly errors$ = this.errorSubject.asObservable();
@@ -46,7 +48,7 @@ export class PlayerService {
       .subscribe((status) => {
         this.connectionStatus.set(status);
         if (status === 'connected') {
-          this.requestPlayers();
+          this.requestPlayers(null, this.requestedIsDisabled);
         }
       });
 
@@ -59,12 +61,14 @@ export class PlayerService {
     this.ws.connect();
   }
 
-  requestPlayers(searchText: string | null = null): void {
+  requestPlayers(searchText: string | null = null, isDisabled: boolean | null = false): void {
+    this.requestedIsDisabled = isDisabled;
     const payload: GetPlayersRequestPayload = {
       searchText: searchText?.trim() ? searchText.trim() : null,
       limit: 1000,
       offset: 0,
       includeRecords: true,
+      isDisabled,
     };
     this.sendEnvelope(SocketMessageTypes.getPlayers, payload);
   }
@@ -87,6 +91,13 @@ export class PlayerService {
       profilePictureUrl: input.profilePictureUrl,
     };
     this.sendEnvelope(SocketMessageTypes.updatePlayer, payload);
+    return true;
+  }
+
+  setPlayerDisabled(playerId: number, isDisabled: boolean): boolean {
+    if (playerId <= 0) return false;
+    const payload: SetPlayerDisabledRequestPayload = { playerId, isDisabled };
+    this.sendEnvelope(SocketMessageTypes.setPlayerDisabled, payload);
     return true;
   }
 
@@ -153,17 +164,24 @@ export class PlayerService {
           }
 
           const exists = this.players().some((row) => row.player.id === item.player.id);
+          if (envelope.type === SocketMessageTypes.playerCreated) {
+            this.createdSubject.next(item);
+          } else {
+            this.updatedSubject.next(item);
+          }
+          if (item.player.isDisabled !== this.requestedIsDisabled) {
+            if (exists) {
+              this.players.update((list) => list.filter((row) => row.player.id !== item.player.id));
+              this.totalCount.update((count) => Math.max(0, count - 1));
+            }
+            return;
+          }
           this.players.update((list) => {
             const without = list.filter((row) => row.player.id !== item.player.id);
             return [item, ...without];
           });
           if (!exists) {
             this.totalCount.update((count) => count + 1);
-          }
-          if (envelope.type === SocketMessageTypes.playerCreated) {
-            this.createdSubject.next(item);
-          } else {
-            this.updatedSubject.next(item);
           }
           return;
         }

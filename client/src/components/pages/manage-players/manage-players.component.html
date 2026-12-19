@@ -30,7 +30,17 @@
 </ngb-alert>
 }
 
+@if (!showInactive()) {
 <app-player-create-form (submitted)="onCreatePlayer($event)" />
+}
+
+<div class="d-flex align-items-center gap-2 mb-3">
+  <div class="btn-group" role="group" aria-label="Player status">
+    <button type="button" class="btn btn-outline-info" [class.active]="!showInactive()" (click)="setPlayerView(false)">ACTIVE</button>
+    <button type="button" class="btn btn-outline-info" [class.active]="showInactive()" (click)="setPlayerView(true)">INACTIVE</button>
+  </div>
+  <span class="text-secondary small">Inactive players are retained for tournament history and can be reactivated.</span>
+</div>
 
 <section class="card bg-dark text-light border-secondary">
   <div class="card-header border-secondary">
@@ -43,8 +53,7 @@
       </div>
       <div class="col-lg-5 text-lg-end">
         <span class="text-secondary small">
-          Click a column header to sort. Username is identity. Use 📝 to edit display name or add, change, or remove a
-          photo.
+          Click a column header to sort. Username is identity. Use 📝 to edit a profile photo or display name. Inactive players cannot enter new tournaments.
         </span>
       </div>
     </div>
@@ -144,7 +153,7 @@
                 }
               </button>
             </th>
-            <th scope="col" class="text-end" style="width: 9.5rem;">Edit</th>
+            <th scope="col" class="text-end" style="width: 12rem;">Manage</th>
           </tr>
         </thead>
         <tbody>
@@ -160,7 +169,7 @@
           </tr>
           } @else {
           @for (row of filteredPlayers(); track row.player.id) {
-          <tr app-player-row [item]="row" (savePlayer)="onSavePlayer($event)" (cancelEdit)="onCancelEdit()"></tr>
+          <tr app-player-row [item]="row" [isInactiveView]="showInactive()" (savePlayer)="onSavePlayer($event)" (cancelEdit)="onCancelEdit()" (toggleStatus)="togglePlayerStatus($event)"></tr>
           }
           }
         </tbody>

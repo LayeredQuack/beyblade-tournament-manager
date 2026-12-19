@@ -41,6 +41,7 @@ export class ManagePlayersComponent implements OnInit {
   protected readonly searchText = signal('');
   protected readonly sortKey = signal<PlayerSortKey>('username');
   protected readonly sortDir = signal<SortDirection>('asc');
+  protected readonly showInactive = signal(false);
 
   protected readonly players = this.playerService.players;
   protected readonly totalCount = this.playerService.totalCount;
@@ -81,7 +82,7 @@ export class ManagePlayersComponent implements OnInit {
       .pipe(takeUntilDestroyed())
       .subscribe((item) => {
         this.errorMessage.set(null);
-        this.statusMessage.set(`Updated ${item.player.displayName}.`);
+        this.statusMessage.set(item.player.isDisabled ? `${item.player.displayName} is now inactive.` : `Updated ${item.player.displayName}.`);
       });
 
     this.playerService.playerCreated$
@@ -95,7 +96,7 @@ export class ManagePlayersComponent implements OnInit {
   ngOnInit(): void {
     this.playerService.connect();
     if (this.isConnected()) {
-      this.playerService.requestPlayers();
+      this.playerService.requestPlayers(null, this.showInactive());
     }
   }
 
@@ -113,6 +114,19 @@ export class ManagePlayersComponent implements OnInit {
       return 'none';
     }
     return this.sortDir() === 'asc' ? 'ascending' : 'descending';
+  }
+
+  protected setPlayerView(showInactive: boolean): void {
+    this.showInactive.set(showInactive);
+    this.searchText.set('');
+    this.playerService.requestPlayers(null, showInactive);
+  }
+
+  protected togglePlayerStatus(row: PlayerListItem): void {
+    const nextDisabled = !row.player.isDisabled;
+    if (this.playerService.setPlayerDisabled(row.player.id, nextDisabled)) {
+      this.statusMessage.set(nextDisabled ? `Deactivating ${row.player.displayName}…` : `Reactivating ${row.player.displayName}…`);
+    }
   }
 
   protected onCreatePlayer(event: PlayerCreateSubmit): void {

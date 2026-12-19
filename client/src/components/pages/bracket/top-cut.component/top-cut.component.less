@@ -237,9 +237,49 @@
 }
 
 .champion-card {
-  border: 2px solid @arena-accent-warm;
-  background-color: @arena-surface;
+  position: relative;
+  isolation: isolate;
+  overflow: visible;
+  border: 2px solid #d7ad45;
+  border-radius: 1rem;
+  background: radial-gradient(ellipse at 50% 0%, rgba(215, 173, 69, .2), transparent 70%), @arena-surface;
   color: @arena-text;
+  box-shadow: 0 0 0 3px rgba(215, 173, 69, .12), 0 0 24px rgba(215, 173, 69, .18);
+}
+
+.champion-card::before,
+.champion-card::after {
+  position: absolute;
+  z-index: 0;
+  top: 50%;
+  color: #d7ad45;
+  font-size: 2.6rem;
+  line-height: 1;
+  opacity: .9;
+  transform: translateY(-50%);
+  text-shadow: 0 0 10px rgba(215, 173, 69, .3);
+}
+
+.champion-card::before { content: '❧'; left: .15rem; transform: translateY(-50%) rotate(-28deg); }
+.champion-card::after { content: '❧'; right: .15rem; transform: translateY(-50%) scaleX(-1) rotate(-28deg); }
+
+.champion-card > .card-body {
+  position: relative;
+  z-index: 1;
+}
+
+.champion-heading {
+  color: #f0cc69;
+  font-size: .78rem;
+  font-weight: 800;
+  letter-spacing: .16em;
+  text-shadow: 0 1px 8px rgba(215, 173, 69, .35);
+}
+
+.champion-name {
+  color: #ffe6a0 !important;
+  font-size: 1.05rem;
+  text-shadow: 0 1px 8px rgba(215, 173, 69, .22);
 }
 
 .extras-stack {

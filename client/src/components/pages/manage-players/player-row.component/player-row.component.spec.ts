@@ -19,6 +19,7 @@ describe('PlayerRowComponent', () => {
         displayName: 'Blade',
         profilePictureUrl: null,
         createdAt: '2026-01-01T00:00:00Z',
+        isDisabled: false,
       },
       record: {
         tournamentsPlayed: 0,

@@ -29,7 +29,8 @@ public sealed record GetPlayersRequestPayload(
     string? SearchText,
     int? Limit,
     int? Offset,
-    bool? IncludeRecords);
+    bool? IncludeRecords,
+    bool? IsDisabled = false);
 
 /// <summary>
 /// Payload for: create-player
@@ -54,6 +55,9 @@ public sealed record UpdatePlayerRequestPayload(
     long PlayerId,
     string DisplayName,
     string? ProfilePictureUrl);
+
+/// <summary>Payload for: set-player-disabled</summary>
+public sealed record SetPlayerDisabledRequestPayload(long PlayerId, bool IsDisabled);
 
 /// <summary>
 /// Payload for: get-past-tournaments

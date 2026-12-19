@@ -77,11 +77,11 @@
           <div class="match-slot">
             <div class="card champion-card shadow-sm">
               <div class="card-body py-3 text-center">
-                <div class="small top-cut-muted text-uppercase mb-2">Champion</div>
+                <div class="champion-heading text-uppercase mb-2"><span aria-hidden="true">🏆</span> Champion <span aria-hidden="true">🏆</span></div>
                 @if (champion(); as champ) {
                 <div class="d-flex flex-column align-items-center gap-2">
                   <ng-container *ngTemplateOutlet="avatar; context: { player: champ, size: 56 }" />
-                  <div class="fw-semibold text-light">{{ champ.displayName }}</div>
+                  <div class="champion-name fw-bold text-light">{{ champ.displayName }}</div>
                   <span class="badge text-bg-warning text-dark">#{{ champ.seed }} seed</span>
                 </div>
                 } @else {

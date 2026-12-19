@@ -10,7 +10,8 @@ public sealed record PlayerProfile(
     string Username,
     string DisplayName,
     string? ProfilePictureUrl,
-    DateTimeOffset CreatedAt);
+    DateTimeOffset CreatedAt,
+    bool IsDisabled);
 
 /// <summary>
 /// Server-calculated lifetime player statistics.

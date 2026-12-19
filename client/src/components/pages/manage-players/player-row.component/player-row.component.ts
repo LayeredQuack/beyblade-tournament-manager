@@ -25,6 +25,8 @@ export class PlayerRowComponent {
   readonly item = input.required<PlayerListItem>();
   readonly savePlayer = output<PlayerDisplayNameSaveEvent>();
   readonly cancelEdit = output<number>();
+  readonly toggleStatus = output<PlayerListItem>();
+  readonly isInactiveView = input(false);
 
   protected readonly isEditing = signal(false);
   protected readonly isSaving = signal(false);

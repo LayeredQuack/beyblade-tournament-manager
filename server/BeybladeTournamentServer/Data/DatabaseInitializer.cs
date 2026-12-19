@@ -24,6 +24,7 @@ public class DatabaseInitializer
                 username TEXT NOT NULL UNIQUE,
                 display_name TEXT NOT NULL,
                 profile_picture_url TEXT NULL,
+                is_disabled INTEGER NOT NULL DEFAULT 0,
                 created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
             );
 
@@ -114,6 +115,7 @@ public class DatabaseInitializer
         await EnsureMatchFinishCountColumnsAsync(connection, cancellationToken);
         await EnsureIsDroppedColumnAsync(connection, cancellationToken);
         await EnsureProfilePictureUrlColumnAsync(connection, cancellationToken);
+        await EnsurePlayerIsDisabledColumnAsync(connection, cancellationToken);
 
         _logger.LogInformation("SQLite tournament database initialized successfully.");
     }
@@ -257,6 +259,29 @@ public class DatabaseInitializer
         {
             await using var alterCmd = new SqliteCommand(
                 "ALTER TABLE players ADD COLUMN profile_picture_url TEXT NULL;",
+                connection);
+            await alterCmd.ExecuteNonQueryAsync(cancellationToken);
+        }
+    }
+
+    private static async Task EnsurePlayerIsDisabledColumnAsync(
+        SqliteConnection connection,
+        CancellationToken cancellationToken)
+    {
+        var existingColumns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        await using (var infoCmd = new SqliteCommand("PRAGMA table_info(players);", connection))
+        await using (var reader = await infoCmd.ExecuteReaderAsync(cancellationToken))
+        {
+            while (await reader.ReadAsync(cancellationToken))
+            {
+                existingColumns.Add(reader.GetString(reader.GetOrdinal("name")));
+            }
+        }
+
+        if (!existingColumns.Contains("is_disabled"))
+        {
+            await using var alterCmd = new SqliteCommand(
+                "ALTER TABLE players ADD COLUMN is_disabled INTEGER NOT NULL DEFAULT 0;",
                 connection);
             await alterCmd.ExecuteNonQueryAsync(cancellationToken);
         }

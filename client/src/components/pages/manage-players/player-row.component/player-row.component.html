@@ -84,9 +84,13 @@
     </button>
   </div>
   } @else {
-  <button type="button" class="btn btn-outline-light btn-sm" title="Edit display name and photo"
-    aria-label="Edit {{ item().player.username }}" (click)="enterEdit()">
-    📝
-  </button>
+  <div class="d-inline-flex gap-1">
+    <button type="button" class="btn btn-outline-light btn-sm" title="Edit display name and photo"
+      aria-label="Edit {{ item().player.username }}" (click)="enterEdit()">📝</button>
+    <button type="button" class="btn btn-sm" [class.btn-outline-danger]="!isInactiveView()"
+      [class.btn-outline-success]="isInactiveView()" (click)="toggleStatus.emit(item())">
+      {{ isInactiveView() ? 'REACTIVATE' : 'DEACTIVATE' }}
+    </button>
+  </div>
   }
 </td>

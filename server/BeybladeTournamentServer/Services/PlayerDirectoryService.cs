@@ -40,6 +40,7 @@ public sealed class PlayerDirectoryService
     var searchText = (request?.SearchText ?? string.Empty).Trim();
     var likePattern = string.IsNullOrEmpty(searchText) ? null : $"%{EscapeLike(searchText)}%";
     var includeRecords = request?.IncludeRecords ?? true;
+    var isDisabled = request?.IsDisabled;
     var offset = request?.Offset is > 0 ? request.Offset.Value : 0;
     var limit = request?.Limit is > 0
         ? Math.Min(request.Limit.Value, MaxLimit)
@@ -47,10 +48,11 @@ public sealed class PlayerDirectoryService
 
     await using var connection = await _db.OpenConnectionAsync(cancellationToken);
 
-    var totalCount = await CountPlayersAsync(connection, likePattern, cancellationToken);
+    var totalCount = await CountPlayersAsync(connection, likePattern, isDisabled, cancellationToken);
     var players = await QueryPlayersAsync(
         connection,
         likePattern,
+        isDisabled,
         includeRecords,
         limit,
         offset,
@@ -142,6 +144,27 @@ public sealed class PlayerDirectoryService
     return new PlayerChangedResponsePayload(item);
   }
 
+  public async Task<PlayerChangedResponsePayload> SetPlayerDisabledAsync(
+      SetPlayerDisabledRequestPayload request,
+      CancellationToken cancellationToken = default)
+  {
+    if (request.PlayerId <= 0)
+      throw new ArgumentException("Player ID must be a positive integer.");
+
+    await using var connection = await _db.OpenConnectionAsync(cancellationToken);
+    await using var command = new SqliteCommand(
+        "UPDATE players SET is_disabled = @disabled WHERE id = @id;", connection);
+    command.Parameters.AddWithValue("@disabled", request.IsDisabled ? 1 : 0);
+    command.Parameters.AddWithValue("@id", request.PlayerId);
+    if (await command.ExecuteNonQueryAsync(cancellationToken) == 0)
+      throw new KeyNotFoundException($"Player with ID {request.PlayerId} not found.");
+
+    var item = await LoadPlayerByIdAsync(connection, request.PlayerId, includeRecords: true, cancellationToken)
+        ?? throw new KeyNotFoundException($"Player with ID {request.PlayerId} not found.");
+    _logger.LogInformation("{Action} player {PlayerId}", request.IsDisabled ? "Deactivated" : "Reactivated", request.PlayerId);
+    return new PlayerChangedResponsePayload(item);
+  }
+
   public async Task<PlayerChangedResponsePayload> CreatePlayerAsync(
       CreatePlayerRequestPayload request,
       CancellationToken cancellationToken = default)
@@ -213,18 +236,21 @@ public sealed class PlayerDirectoryService
   private static async Task<int> CountPlayersAsync(
       SqliteConnection connection,
       string? likePattern,
+      bool? isDisabled,
       CancellationToken cancellationToken)
   {
     const string sql = """
         SELECT COUNT(*)
         FROM players p
-        WHERE (@search IS NULL
+        WHERE (@isDisabled IS NULL OR p.is_disabled = @isDisabled)
+          AND (@search IS NULL
             OR p.username LIKE @search ESCAPE '\' COLLATE NOCASE
             OR p.display_name LIKE @search ESCAPE '\' COLLATE NOCASE);
         """;
 
     await using var cmd = new SqliteCommand(sql, connection);
     cmd.Parameters.AddWithValue("@search", (object?)likePattern ?? DBNull.Value);
+    cmd.Parameters.AddWithValue("@isDisabled", isDisabled.HasValue ? (isDisabled.Value ? 1 : 0) : DBNull.Value);
     var result = await cmd.ExecuteScalarAsync(cancellationToken);
     return Convert.ToInt32(result, CultureInfo.InvariantCulture);
   }
@@ -232,6 +258,7 @@ public sealed class PlayerDirectoryService
   private static async Task<IReadOnlyList<PlayerListItem>> QueryPlayersAsync(
       SqliteConnection connection,
       string? likePattern,
+      bool? isDisabled,
       bool includeRecords,
       int limit,
       int offset,
@@ -245,6 +272,7 @@ public sealed class PlayerDirectoryService
             p.display_name,
             p.profile_picture_url,
             p.created_at,
+            p.is_disabled,
             COUNT(DISTINCT te.tournament_id) AS tournaments_played,
             COALESCE(won.tournaments_won, 0) AS tournaments_won,
             COALESCE(pls.wins, 0) AS match_wins,
@@ -288,6 +316,7 @@ public sealed class PlayerDirectoryService
             GROUP BY te_w.player_id
         ) won ON won.player_id = p.id
         WHERE (@playerId IS NULL OR p.id = @playerId)
+          AND (@isDisabled IS NULL OR p.is_disabled = @isDisabled)
           AND (@search IS NULL
             OR p.username LIKE @search ESCAPE '\' COLLATE NOCASE
             OR p.display_name LIKE @search ESCAPE '\' COLLATE NOCASE)
@@ -300,6 +329,7 @@ public sealed class PlayerDirectoryService
     await using var cmd = new SqliteCommand(sql, connection);
     cmd.Parameters.AddWithValue("@search", (object?)likePattern ?? DBNull.Value);
     cmd.Parameters.AddWithValue("@playerId", (object?)playerId ?? DBNull.Value);
+    cmd.Parameters.AddWithValue("@isDisabled", isDisabled.HasValue ? (isDisabled.Value ? 1 : 0) : DBNull.Value);
     cmd.Parameters.AddWithValue("@limit", limit);
     cmd.Parameters.AddWithValue("@offset", offset);
     cmd.Parameters.AddWithValue("@completedStatus", TournamentStatusValues.Completed);
@@ -324,6 +354,7 @@ public sealed class PlayerDirectoryService
     var list = await QueryPlayersAsync(
         connection,
         likePattern: null,
+        isDisabled: null,
         includeRecords,
         limit: 1,
         offset: 0,
@@ -343,7 +374,8 @@ public sealed class PlayerDirectoryService
         Username: reader.GetString(reader.GetOrdinal("username")),
         DisplayName: reader.GetString(reader.GetOrdinal("display_name")),
         ProfilePictureUrl: pictureUrl,
-        CreatedAt: ParseCreatedAt(reader.GetString(reader.GetOrdinal("created_at"))));
+        CreatedAt: ParseCreatedAt(reader.GetString(reader.GetOrdinal("created_at"))),
+        IsDisabled: reader.GetInt32(reader.GetOrdinal("is_disabled")) != 0);
 
     var record = includeRecords
         ? new PlayerRecord(

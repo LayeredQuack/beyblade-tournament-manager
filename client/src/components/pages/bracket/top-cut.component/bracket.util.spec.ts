@@ -15,6 +15,8 @@ function match(id: number, roundNumber: number, bracketSlot: number, p1: number,
     player1: player(p1), player2: p2 === null ? null : player(p2), winnerEntryId: winner,
     player1Points: p1Points, player2Points: p2Points, isBye: p2 === null,
     isCompleted: winner !== null, completedAt: winner === null ? null : '2026-01-01T00:00:00Z',
+    player1ThreePointFinishes: 0, player1TwoPointFinishes: 0, player1OnePointFinishes: 0,
+    player2ThreePointFinishes: 0, player2TwoPointFinishes: 0, player2OnePointFinishes: 0,
   };
 }
 

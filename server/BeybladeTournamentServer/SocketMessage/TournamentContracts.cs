@@ -71,7 +71,13 @@ public sealed record TournamentMatch(
     int? Player2Points,
     bool IsBye,
     bool IsCompleted,
-    DateTimeOffset? CompletedAt);
+    DateTimeOffset? CompletedAt,
+    int Player1ThreePointFinishes = 0,
+    int Player1TwoPointFinishes = 0,
+    int Player1OnePointFinishes = 0,
+    int Player2ThreePointFinishes = 0,
+    int Player2TwoPointFinishes = 0,
+    int Player2OnePointFinishes = 0);
 
 /// <summary>
 /// Full tournament view used by the tournament management screen,

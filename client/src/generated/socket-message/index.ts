@@ -290,6 +290,12 @@ export interface TournamentMatch {
   isBye: boolean;
   isCompleted: boolean;
   completedAt: string | null;
+  player1ThreePointFinishes: number;
+  player1TwoPointFinishes: number;
+  player1OnePointFinishes: number;
+  player2ThreePointFinishes: number;
+  player2TwoPointFinishes: number;
+  player2OnePointFinishes: number;
 }
 
 export interface TournamentSnapshot {

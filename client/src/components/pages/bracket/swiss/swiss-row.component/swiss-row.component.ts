@@ -177,12 +177,12 @@ export class SwissRowComponent {
   private resetDraftFromMatch(m: TournamentMatch): void {
     this.draftP1Points.set(m.player1Points ?? 0);
     this.draftP2Points.set(m.player2Points ?? 0);
-    this.draftP1ThreeFinishes.set(0);
-    this.draftP1TwoFinishes.set(0);
-    this.draftP1OneFinishes.set(0);
-    this.draftP2ThreeFinishes.set(0);
-    this.draftP2TwoFinishes.set(0);
-    this.draftP2OneFinishes.set(0);
+    this.draftP1ThreeFinishes.set(m.player1ThreePointFinishes ?? 0);
+    this.draftP1TwoFinishes.set(m.player1TwoPointFinishes ?? 0);
+    this.draftP1OneFinishes.set(m.player1OnePointFinishes ?? 0);
+    this.draftP2ThreeFinishes.set(m.player2ThreePointFinishes ?? 0);
+    this.draftP2TwoFinishes.set(m.player2TwoPointFinishes ?? 0);
+    this.draftP2OneFinishes.set(m.player2OnePointFinishes ?? 0);
     this.draftWinnerEntryId.set(m.winnerEntryId);
   }
 }

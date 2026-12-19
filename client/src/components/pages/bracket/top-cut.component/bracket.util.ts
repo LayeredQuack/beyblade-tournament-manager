@@ -20,6 +20,9 @@ export interface BracketSlot {
 export interface BracketMatch {
   id: string;
   backendMatchId: number | null;
+  /** Entry IDs in the exact order expected by the server's match-result API. */
+  backendPlayer1EntryId: number | null;
+  backendPlayer2EntryId: number | null;
   roundIndex: number;
   matchIndex: number;
   label: string;
@@ -123,6 +126,8 @@ export function buildEmptyBracket(
       matches.push({
         id: `r${r}-m${m}`,
         backendMatchId: null,
+        backendPlayer1EntryId: null,
+        backendPlayer2EntryId: null,
         roundIndex: r,
         matchIndex: m,
         label: `M${m + 1}`,
@@ -144,6 +149,8 @@ export function buildEmptyBracket(
     ? {
         id: 'third-place',
         backendMatchId: null,
+        backendPlayer1EntryId: null,
+        backendPlayer2EntryId: null,
         roundIndex: -1,
         matchIndex: 0,
         label: '3rd Place',
@@ -220,6 +227,8 @@ export function hydrateBracketFromMatches(state: BracketState, matches: Tourname
       match.slotB = emptySlot();
       match.locked = false;
       match.backendMatchId = null;
+      match.backendPlayer1EntryId = null;
+      match.backendPlayer2EntryId = null;
     }
     for (const round of state.rounds.slice(1)) {
       for (const match of round.matches) {
@@ -227,6 +236,8 @@ export function hydrateBracketFromMatches(state: BracketState, matches: Tourname
         match.slotB = emptySlot();
         match.locked = false;
         match.backendMatchId = null;
+        match.backendPlayer1EntryId = null;
+        match.backendPlayer2EntryId = null;
       }
     }
     if (state.thirdPlace) {
@@ -234,6 +245,8 @@ export function hydrateBracketFromMatches(state: BracketState, matches: Tourname
       state.thirdPlace.slotB = emptySlot();
       state.thirdPlace.locked = false;
       state.thirdPlace.backendMatchId = null;
+      state.thirdPlace.backendPlayer1EntryId = null;
+      state.thirdPlace.backendPlayer2EntryId = null;
     }
     state.champion = null;
     state.thirdPlaceFinisher = null;
@@ -246,6 +259,8 @@ export function hydrateBracketFromMatches(state: BracketState, matches: Tourname
         backend.player2 ? playersByEntryId.get(backend.player2.entryId) ?? null : null,
       );
       target.backendMatchId = backend.id;
+      target.backendPlayer1EntryId = backend.player1.entryId;
+      target.backendPlayer2EntryId = backend.player2?.entryId ?? null;
     }
   }
 
@@ -256,6 +271,8 @@ export function hydrateBracketFromMatches(state: BracketState, matches: Tourname
 
     if (backend.isBye || backend.player2 === null) {
       target.backendMatchId = backend.id;
+      target.backendPlayer1EntryId = backend.player1.entryId;
+      target.backendPlayer2EntryId = null;
       const recipient = target.slotA.player?.entryId === backend.player1.entryId ? target.slotA
         : target.slotB.player?.entryId === backend.player1.entryId ? target.slotB : null;
       if (recipient && backend.winnerEntryId === backend.player1.entryId) {
@@ -280,6 +297,8 @@ export function hydrateBracketFromMatches(state: BracketState, matches: Tourname
       (target.slotA.player?.entryId === backend.player2.entryId && target.slotB.player?.entryId === backend.player1.entryId);
     if (!samePair) continue;
     target.backendMatchId = backend.id;
+    target.backendPlayer1EntryId = backend.player1.entryId;
+    target.backendPlayer2EntryId = backend.player2.entryId;
     if (!backend.isCompleted || backend.winnerEntryId === null) continue;
 
     const scoreA = target.slotA.player?.entryId === backend.player1.entryId ? backend.player1Points : backend.player2Points;
@@ -291,6 +310,33 @@ export function hydrateBracketFromMatches(state: BracketState, matches: Tourname
     if (result.match) result.match.backendMatchId = backend.id;
   }
   return state;
+}
+
+/** Converts visible slot scores into the persisted backend player1/player2 order. */
+export function toBackendScoreOrder(
+  match: BracketMatch,
+  scoreA: number,
+  scoreB: number,
+): { player1Points: number; player2Points: number } {
+  if (match.backendPlayer1EntryId === null || match.backendPlayer2EntryId === null) {
+    throw new Error(`Bracket match ${match.id} is missing its persisted participant order.`);
+  }
+
+  if (
+    match.slotA.player?.entryId === match.backendPlayer1EntryId &&
+    match.slotB.player?.entryId === match.backendPlayer2EntryId
+  ) {
+    return { player1Points: scoreA, player2Points: scoreB };
+  }
+  if (
+    match.slotA.player?.entryId === match.backendPlayer2EntryId &&
+    match.slotB.player?.entryId === match.backendPlayer1EntryId
+  ) {
+    return { player1Points: scoreB, player2Points: scoreA };
+  }
+
+  // A stale/mismatched slot must not silently reverse a persisted result.
+  throw new Error(`Bracket match ${match.id} no longer matches its persisted participants.`);
 }
 
 export function applyByes(state: BracketState): BracketState {

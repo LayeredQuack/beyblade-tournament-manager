@@ -1,6 +1,7 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  DestroyRef,
   computed,
   effect,
   inject,
@@ -9,6 +10,7 @@ import {
   signal,
 } from '@angular/core';
 import { CommonModule, NgTemplateOutlet } from '@angular/common';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NgbTooltipModule } from '@ng-bootstrap/ng-bootstrap';
 import {
   TournamentMatch,
@@ -16,16 +18,15 @@ import {
 } from '../../../../generated/socket-message';
 import { TournamentService } from '../../../../services/tournament-service';
 import {
-  applyMatchResult,
   BracketMatch,
   BracketPlayer,
   BracketState,
   buildEmptyBracket,
   clampTopCutSize,
-  cloneState,
   hydrateBracketFromMatches,
   nextPowerOfTwo,
   seedPlayersIntoBracket,
+  toBackendScoreOrder,
 } from './bracket.util';
 import { extractPlayers, initials } from './player.adapter';
 import { PointButtonsComponent } from '../../../shared/point-buttons.component';
@@ -58,6 +59,8 @@ type ViewMode = 'bracket' | 'table';
 })
 export class TopCutComponent {
   private readonly tournamentService = inject(TournamentService);
+  private readonly destroyRef = inject(DestroyRef);
+  private lastEmittedChampionId: number | null | undefined = undefined;
 
   readonly matches = input.required<TournamentMatch[]>();
   readonly standings = input<TournamentStanding[]>([]);
@@ -71,6 +74,7 @@ export class TopCutComponent {
   readonly draftScores = signal<Record<string, { a: string; b: string }>>({});
   readonly selectedSideByMatch = signal<Record<string, 'A' | 'B' | null>>({});
   readonly errorByMatch = signal<Record<string, string>>({});
+  readonly pendingMatchIds = signal<Record<string, boolean>>({});
 
   readonly players = computed(() =>
     extractPlayers(this.matches() ?? [], this.standings() ?? [])
@@ -115,11 +119,32 @@ export class TopCutComponent {
       const size = this.size();
       const third = this.includeThirdPlaceMatch();
       const next = seedPlayersIntoBracket(buildEmptyBracket(size, third), players);
-      this.state.set(hydrateBracketFromMatches(next, this.matches() ?? []));
+      const hydrated = hydrateBracketFromMatches(next, this.matches() ?? []);
+      this.state.set(hydrated);
       this.draftScores.set({});
       this.selectedSideByMatch.set({});
       this.errorByMatch.set({});
+      this.pendingMatchIds.set({});
+
+      const championId = hydrated.champion?.entryId ?? null;
+      if (this.lastEmittedChampionId !== undefined && championId !== this.lastEmittedChampionId) {
+        this.championChange.emit(hydrated.champion);
+      }
+      this.lastEmittedChampionId = championId;
     });
+
+    this.tournamentService.errors$
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((message) => {
+        const pending = Object.keys(this.pendingMatchIds());
+        if (pending.length === 0) return;
+        this.errorByMatch.update((errors) => {
+          const next = { ...errors };
+          for (const matchId of pending) next[matchId] = message;
+          return next;
+        });
+        this.pendingMatchIds.set({});
+      });
   }
 
   setView(mode: ViewMode): void {
@@ -127,7 +152,7 @@ export class TopCutComponent {
   }
 
   onScoreInput(match: BracketMatch, side: 'a' | 'b', value: string): void {
-    if (match.backendMatchId === null || match.locked) return;
+    if (match.backendMatchId === null || match.locked || this.isPending(match)) return;
     const cleaned = value === '' ? '' : String(Math.max(0, Math.floor(Number(value) || 0)));
     this.draftScores.update((all) => {
       const current = all[match.id] ?? {
@@ -154,7 +179,7 @@ export class TopCutComponent {
   }
 
   addFinishPoints(match: BracketMatch, side: 'A' | 'B', points: 3 | 2 | 1): void {
-    if (match.locked || match.backendMatchId === null || !match.slotA.player || !match.slotB.player) {
+    if (match.locked || match.backendMatchId === null || this.isPending(match) || !match.slotA.player || !match.slotB.player) {
       return;
     }
 
@@ -183,7 +208,7 @@ export class TopCutComponent {
   }
 
   resetDraftScores(match: BracketMatch): void {
-    if (match.locked || match.backendMatchId === null) {
+    if (match.locked || match.backendMatchId === null || this.isPending(match)) {
       return;
     }
     this.draftScores.update((all) => ({
@@ -195,6 +220,10 @@ export class TopCutComponent {
       [match.id]: null,
     }));
     this.clearError(match.id);
+  }
+
+  isPending(match: BracketMatch): boolean {
+    return this.pendingMatchIds()[match.id] === true;
   }
 
   scoreText(score: number | null): string {
@@ -221,7 +250,7 @@ export class TopCutComponent {
   }
 
   canConfirm(match: BracketMatch): boolean {
-    if (match.locked || match.backendMatchId === null || !match.slotA.player || !match.slotB.player) {
+    if (match.locked || match.backendMatchId === null || this.isPending(match) || !match.slotA.player || !match.slotB.player) {
       return false;
     }
     const { a, b } = this.draftFor(match);
@@ -257,18 +286,16 @@ export class TopCutComponent {
     const sideOverride =
       scoreA === scoreB ? (this.selectedSideByMatch()[match.id] ?? null) : null;
 
-    const current = cloneState(this.state());
-    const result = applyMatchResult(current, match.id, scoreA, scoreB, sideOverride);
-    this.state.set(result.state);
-    this.draftScores.update((all) => ({
-      ...all,
-      [match.id]: { a: String(scoreA), b: String(scoreB) },
-    }));
-    this.persistAndEmit(match, scoreA, scoreB, result.winner, result.state);
+    const winner = sideOverride === 'A'
+      ? match.slotA.player
+      : sideOverride === 'B'
+        ? match.slotB.player
+        : scoreA > scoreB ? match.slotA.player : match.slotB.player;
+    this.persistAndEmit(match, scoreA, scoreB, winner);
   }
 
   pickWinner(match: BracketMatch, side: 'A' | 'B'): void {
-    if (match.locked || match.backendMatchId === null || !match.slotA.player || !match.slotB.player) {
+    if (match.locked || match.backendMatchId === null || this.isPending(match) || !match.slotA.player || !match.slotB.player) {
       return;
     }
     const draft = this.draftFor(match);
@@ -285,21 +312,14 @@ export class TopCutComponent {
     }
 
     this.selectedSideByMatch.update((sides) => ({ ...sides, [match.id]: side }));
-
-    const current = cloneState(this.state());
-    const result = applyMatchResult(current, match.id, scoreA, scoreB, side);
-    this.state.set(result.state);
     this.draftScores.update((all) => ({
       ...all,
       [match.id]: { a: String(scoreA), b: String(scoreB) },
     }));
+
     this.clearError(match.id);
-
-    this.persistAndEmit(match, scoreA, scoreB, result.winner, result.state);
-  }
-
-  private resolveBackendMatchId(match: BracketMatch): number | null {
-    return match.backendMatchId;
+    const winner = side === 'A' ? match.slotA.player : match.slotB.player;
+    this.persistAndEmit(match, scoreA, scoreB, winner);
   }
 
   private persistAndEmit(
@@ -307,22 +327,40 @@ export class TopCutComponent {
     scoreA: number,
     scoreB: number,
     winner: BracketPlayer | null,
-    nextState: BracketState,
   ): void {
     const tournamentId =
       this.tournamentService.currentTournament()?.tournament.id ??
       this.tournamentService.selectedTournamentId();
 
-    const backendMatchId = this.resolveBackendMatchId(match);
-    if (tournamentId && backendMatchId !== null) {
-      this.tournamentService.saveMatchResult({
-        tournamentId,
-        matchId: backendMatchId,
-        player1Points: scoreA,
-        player2Points: scoreB,
-        winnerEntryId: winner?.entryId ?? null,
-      });
+    const backendMatchId = match.backendMatchId;
+    if (!tournamentId || backendMatchId === null) return;
+    if (this.tournamentService.connectionStatus() !== 'connected') {
+      this.errorByMatch.update((all) => ({
+        ...all,
+        [match.id]: 'Not connected to the tournament server. Reconnect before saving this result.',
+      }));
+      return;
     }
+
+    let backendScores: { player1Points: number; player2Points: number };
+    try {
+      backendScores = toBackendScoreOrder(match, scoreA, scoreB);
+    } catch (error) {
+      this.errorByMatch.update((all) => ({
+        ...all,
+        [match.id]: error instanceof Error ? error.message : 'Match participants changed. Refresh the tournament.',
+      }));
+      return;
+    }
+
+    this.pendingMatchIds.update((all) => ({ ...all, [match.id]: true }));
+    this.tournamentService.saveMatchResult({
+      tournamentId,
+      matchId: backendMatchId,
+      player1Points: backendScores.player1Points,
+      player2Points: backendScores.player2Points,
+      winnerEntryId: winner?.entryId ?? null,
+    });
 
     this.matchResult.emit({
       matchId: match.id,
@@ -339,9 +377,6 @@ export class TopCutComponent {
       winner,
     });
 
-    if (match.isFinal) {
-      this.championChange.emit(nextState.champion);
-    }
   }
 
 

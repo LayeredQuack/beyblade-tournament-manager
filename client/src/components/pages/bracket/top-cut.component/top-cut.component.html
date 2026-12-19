@@ -196,7 +196,7 @@
     <div class="d-flex align-items-center gap-2">
       <button type="button"
         class="btn btn-link p-0 text-start text-decoration-none d-flex align-items-center gap-2 flex-grow-1 min-w-0 slot-select-btn"
-        [disabled]="match.locked || !match.slotA.player || !match.slotB.player || slot.isBye"
+        [disabled]="match.locked || isPending(match) || !match.slotA.player || !match.slotB.player || slot.isBye"
         (click)="pickWinner(match, side)"
         [ngbTooltip]="slot.player && !match.locked ? 'Click to advance this blader' : ''">
         <ng-container *ngTemplateOutlet="avatar; context: { player: slot.player, size: 30 }" />
@@ -251,7 +251,7 @@
 
     @if (!match.locked && match.slotA.player && match.slotB.player && slot.player && !slot.isBye) {
     <app-point-buttons [ariaLabel]="slot.player.displayName + ' finish actions'" resetTitle="Reset score"
-      [disabled]="match.backendMatchId === null" (addPoints)="addFinishPoints(match, side, $event)"
+      [disabled]="match.backendMatchId === null || isPending(match)" (addPoints)="addFinishPoints(match, side, $event)"
       (resetPoints)="resetDraftScores(match)" />
     }
   </div>
@@ -260,7 +260,7 @@
 <ng-template #scoreInput let-match="match" let-side="side">
   <input type="number" min="0" step="1" class="form-control form-control-sm score-input"
     [class.is-invalid]="!!errorByMatch()[match.id]"
-    [disabled]="match.locked || match.backendMatchId === null || !match.slotA.player || !match.slotB.player || match.slotA.isBye || match.slotB.isBye"
+    [disabled]="match.locked || isPending(match) || match.backendMatchId === null || !match.slotA.player || !match.slotB.player || match.slotA.isBye || match.slotB.isBye"
     [value]="side === 'a' ? draftFor(match).a : draftFor(match).b"
     (input)="onScoreInput(match, side, $any($event.target).value)" (click)="$event.stopPropagation()"
     [attr.aria-label]="side === 'a' ? 'Player 1 score' : 'Player 2 score'" />
@@ -268,8 +268,8 @@
 
 <ng-template #matchActions let-match="match">
   @if (!match.locked) {
-  <button type="button" class="btn btn-sm btn-primary" [disabled]="!canConfirm(match)" (click)="confirm(match)">
-    Advance
+  <button type="button" class="btn btn-sm btn-primary" [disabled]="!canConfirm(match) || isPending(match)" (click)="confirm(match)">
+    {{ isPending(match) ? 'Saving…' : 'Advance' }}
   </button>
   @if (match.slotA.player && match.slotB.player && match.backendMatchId === null) {
   <small class="top-cut-muted">Waiting for the server to create this match.</small>

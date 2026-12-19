@@ -134,6 +134,9 @@ export class TournamentService {
   selectTournament(id: number | null): void {
     this.selectedTournamentId.set(id);
     if (id !== null && id > 0) {
+      if (this.currentTournament()?.tournament.id !== id) {
+        this.currentTournament.set(null);
+      }
       this.requestTournamentDetail(id);
     } else {
       this.currentTournament.set(null);
@@ -305,14 +308,21 @@ export class TournamentService {
   private applyTournamentSnapshot(snapshot: TournamentSnapshot): void {
     const tournament = snapshot.tournament;
     if (!tournament || !Number.isFinite(tournament.id) || tournament.id <= 0) return;
-    this.currentTournament.set(snapshot);
-    this.selectedTournamentId.set(tournament.id);
+
+    // Every snapshot may refresh the active-tournament list, but only the
+    // currently selected tournament may replace the visible detail snapshot.
+    // This prevents a delayed response or another tournament's broadcast from
+    // stealing the user's current bracket.
     this.activeTournaments.update((list) => {
       if (tournament.status === TournamentStatusValues.completed) {
         return list.filter((item) => item.id !== tournament.id);
       }
       return [tournament, ...list.filter((item) => item.id !== tournament.id)];
     });
+
+    if (this.selectedTournamentId() === tournament.id) {
+      this.currentTournament.set(snapshot);
+    }
   }
 
   private handleSocketMessage(raw: string): void {
@@ -337,6 +347,9 @@ export class TournamentService {
             const targetId = summaries.some((t) => t.id === currentSelected)
               ? (currentSelected as number)
               : summaries[0].id;
+            if (this.currentTournament()?.tournament.id !== targetId) {
+              this.currentTournament.set(null);
+            }
             this.selectedTournamentId.set(targetId);
             this.requestTournamentDetail(targetId);
           } else {
@@ -372,6 +385,7 @@ export class TournamentService {
             summary,
             ...list.filter((item) => item.id !== summary.id),
           ]);
+          this.currentTournament.set(null);
           this.selectedTournamentId.set(summary.id);
           this.requestActiveTournaments();
           this.requestTournamentDetail(summary.id);

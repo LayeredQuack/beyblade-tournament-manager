@@ -142,7 +142,7 @@ export class BracketComponent implements OnInit {
   protected onTopCutMatchResult(event: TopCutMatchResult): void {
     this.errorMessage.set(null);
     this.statusMessage.set(
-      `Recorded top-cut result (${event.player1Points} - ${event.player2Points}).`
+      `Submitted top-cut result (${event.player1Points} - ${event.player2Points}); waiting for server confirmation.`
     );
   }
 

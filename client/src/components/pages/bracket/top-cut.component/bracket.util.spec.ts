@@ -1,0 +1,79 @@
+import { TournamentMatch, TournamentPlayer } from '../../../../generated/socket-message';
+import { buildEmptyBracket, clampTopCutSize, hydrateBracketFromMatches, seedPlayersIntoBracket, BracketPlayer } from './bracket.util';
+
+function player(entryId: number): TournamentPlayer {
+  return { entryId, playerId: entryId, username: `p${entryId}`, displayName: `Player ${entryId}`, profilePictureUrl: null, seed: entryId, isEliminated: false, isDropped: false };
+}
+
+function bracketPlayer(entryId: number): BracketPlayer {
+  return { id: String(entryId), entryId, displayName: `Player ${entryId}`, profilePicture: null, seed: entryId, rank: entryId };
+}
+
+function match(id: number, roundNumber: number, bracketSlot: number, p1: number, p2: number | null, winner: number | null, p1Points: number | null, p2Points: number | null): TournamentMatch {
+  return {
+    id, tournamentId: 1, stage: 'TopCut', roundNumber, bracketSlot,
+    player1: player(p1), player2: p2 === null ? null : player(p2), winnerEntryId: winner,
+    player1Points: p1Points, player2Points: p2Points, isBye: p2 === null,
+    isCompleted: winner !== null, completedAt: winner === null ? null : '2026-01-01T00:00:00Z',
+  };
+}
+
+describe('hydrateBracketFromMatches', () => {
+  it('restores completed rounds, winner advancement, backend ids, and champion', () => {
+    const initial = seedPlayersIntoBracket(buildEmptyBracket(4, false), [1, 2, 3, 4].map(bracketPlayer));
+    const hydrated = hydrateBracketFromMatches(initial, [
+      match(101, 1, 1, 1, 4, 1, 3, 1),
+      match(102, 1, 2, 2, 3, 2, 3, 0),
+      match(103, 2, 1, 1, 2, 1, 3, 2),
+    ]);
+
+    expect(hydrated.rounds[0].matches[0].backendMatchId).toBe(101);
+    expect(hydrated.rounds[0].matches[0].locked).toBe(true);
+    expect(hydrated.rounds[1].matches[0].slotA.player?.entryId).toBe(1);
+    expect(hydrated.rounds[1].matches[0].slotB.player?.entryId).toBe(2);
+    expect(hydrated.rounds[1].matches[0].backendMatchId).toBe(103);
+    expect(hydrated.champion?.entryId).toBe(1);
+  });
+
+  it('attaches the persisted id to a server-created bye', () => {
+    const initial = seedPlayersIntoBracket(buildEmptyBracket(4, false), [1, 2, 3].map(bracketPlayer));
+    const hydrated = hydrateBracketFromMatches(initial, [
+      match(201, 1, 1, 1, null, 1, null, null),
+      match(202, 1, 2, 2, 3, null, null, null),
+    ]);
+    expect(hydrated.rounds[0].matches[0].backendMatchId).toBe(201);
+    expect(hydrated.rounds[0].matches[0].locked).toBe(true);
+    expect(hydrated.rounds[0].matches[1].backendMatchId).toBe(202);
+  });
+
+
+  it('preserves persisted bracket slots after a dropped player becomes a bye', () => {
+    const initial = seedPlayersIntoBracket(buildEmptyBracket(4, false), [1, 2, 3, 4].map(bracketPlayer));
+    const hydrated = hydrateBracketFromMatches(initial, [
+      match(401, 1, 1, 1, null, 1, null, null),
+      match(402, 1, 2, 2, 3, null, null, null),
+    ]);
+
+    expect(hydrated.rounds[0].matches[0].slotA.player?.entryId).toBe(1);
+    expect(hydrated.rounds[0].matches[0].slotB.player).toBeNull();
+    expect(hydrated.rounds[0].matches[1].slotA.player?.entryId).toBe(2);
+    expect(hydrated.rounds[0].matches[1].slotB.player?.entryId).toBe(3);
+    expect(hydrated.rounds[0].matches[1].backendMatchId).toBe(402);
+  });
+
+  it('clamps the configured cut size to the eligible entrant count before a bracket exists', () => {
+    expect(clampTopCutSize(8, 5)).toBe(8);
+    expect(clampTopCutSize(8, 2)).toBe(2);
+    expect(clampTopCutSize(6, 5)).toBe(8);
+  });
+
+  it('does not assign a backend id when server participants do not match the bracket slot', () => {
+    const initial = seedPlayersIntoBracket(buildEmptyBracket(4, false), [1, 2, 3, 4].map(bracketPlayer));
+    const hydrated = hydrateBracketFromMatches(initial, [
+      match(301, 1, 1, 1, 4, 1, 3, 1),
+      match(302, 1, 2, 2, 3, 2, 3, 1),
+      match(303, 2, 1, 4, 2, null, null, null),
+    ]);
+    expect(hydrated.rounds[1].matches[0].backendMatchId).toBeNull();
+  });
+});

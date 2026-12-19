@@ -256,3 +256,16 @@ Open **http://localhost:5000**.
 Live reload uses two processes: `npm run server:run` (API + `/ws` on :5000) and `npm run client:start` (`ng serve` on :4200, proxies `/ws`). Root `package.json` also defines `client:build`, `client:watch`, `server:build`, and `build`.
 
 Working directory matters for the server: `Angular:BuildPath` is `../www/browser` and SQLite is relative to CWD. `dotnet run --project … --no-launch-profile` uses the csproj directory, which is what you want. The `http` launch profile still lists port 5080; root scripts pass `--no-launch-profile` so only **5000** is used.
+
+
+## Round progression refactor notes
+
+- Top-Cut bracket state is reconstructed from server match snapshots, including persisted match IDs and completed winners.
+- Top-Cut result entry is enabled only for a server-created match. Locally predicted future slots remain read-only until the server creates and broadcasts their match rows.
+- Top-Cut local-only undo was removed because the server does not expose a persisted match rollback operation; the UI must not imply that a saved result has been reverted.
+- Client standings sorting and finish-point addition use shared utilities.
+- Server round-readiness and Top-Cut stage-transition SQL are consolidated, standings SQL tie-break ordering is shared, and mirrored player-stat updates use parameterized helper methods.
+- The in-progress drop workflow reuses `AutomaticByeHandler` for pure dropped-side resolution; `MatchWriter` continues to persist byes and voids.
+- A server tournament-logic test project covers Swiss byes/rematch fallback, bracket seeding, third-place pairing, and dropped-side bye handling.
+
+Run client tests from `client/` with `npm test`. Run server tests from `server/` with `dotnet test BeybladeTournamentServer.sln`.

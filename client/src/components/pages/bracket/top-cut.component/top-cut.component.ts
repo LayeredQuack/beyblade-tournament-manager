@@ -23,11 +23,13 @@ import {
   buildEmptyBracket,
   clampTopCutSize,
   cloneState,
-  resetMatch,
+  hydrateBracketFromMatches,
+  nextPowerOfTwo,
   seedPlayersIntoBracket,
 } from './bracket.util';
 import { extractPlayers, initials } from './player.adapter';
 import { PointButtonsComponent } from '../../../shared/point-buttons.component';
+import { addFinishPoints } from '../scoring.util';
 
 export interface TopCutMatchResult {
   matchId: string;
@@ -74,9 +76,16 @@ export class TopCutComponent {
     extractPlayers(this.matches() ?? [], this.standings() ?? [])
   );
 
-  readonly size = computed(() =>
-    clampTopCutSize(this.topCutSize() ?? 0, this.players().length)
-  );
+  readonly size = computed(() => {
+    const openingMatchCount = (this.matches() ?? []).filter(
+      (match) => match.stage.toLowerCase() === 'topcut' && match.roundNumber === 1,
+    ).length;
+    // Persisted opening bracket slots preserve the original size after drops.
+    if (openingMatchCount > 0) {
+      return nextPowerOfTwo(openingMatchCount * 2);
+    }
+    return clampTopCutSize(this.topCutSize() ?? 0, this.players().length);
+  });
 
   readonly seededPlayers = computed(() => this.players().slice(0, this.size()));
 
@@ -106,7 +115,7 @@ export class TopCutComponent {
       const size = this.size();
       const third = this.includeThirdPlaceMatch();
       const next = seedPlayersIntoBracket(buildEmptyBracket(size, third), players);
-      this.state.set(next);
+      this.state.set(hydrateBracketFromMatches(next, this.matches() ?? []));
       this.draftScores.set({});
       this.selectedSideByMatch.set({});
       this.errorByMatch.set({});
@@ -118,6 +127,7 @@ export class TopCutComponent {
   }
 
   onScoreInput(match: BracketMatch, side: 'a' | 'b', value: string): void {
+    if (match.backendMatchId === null || match.locked) return;
     const cleaned = value === '' ? '' : String(Math.max(0, Math.floor(Number(value) || 0)));
     this.draftScores.update((all) => {
       const current = all[match.id] ?? {
@@ -144,7 +154,7 @@ export class TopCutComponent {
   }
 
   addFinishPoints(match: BracketMatch, side: 'A' | 'B', points: 3 | 2 | 1): void {
-    if (match.locked || !match.slotA.player || !match.slotB.player) {
+    if (match.locked || match.backendMatchId === null || !match.slotA.player || !match.slotB.player) {
       return;
     }
 
@@ -152,8 +162,8 @@ export class TopCutComponent {
     const baseA = current.a === '' ? 0 : Math.max(0, Number(current.a) || 0);
     const baseB = current.b === '' ? 0 : Math.max(0, Number(current.b) || 0);
 
-    const nextA = side === 'A' ? baseA + points : baseA;
-    const nextB = side === 'B' ? baseB + points : baseB;
+    const nextA = side === 'A' ? addFinishPoints(baseA, points) : baseA;
+    const nextB = side === 'B' ? addFinishPoints(baseB, points) : baseB;
 
     this.draftScores.update((all) => ({
       ...all,
@@ -173,7 +183,7 @@ export class TopCutComponent {
   }
 
   resetDraftScores(match: BracketMatch): void {
-    if (match.locked) {
+    if (match.locked || match.backendMatchId === null) {
       return;
     }
     this.draftScores.update((all) => ({
@@ -211,7 +221,7 @@ export class TopCutComponent {
   }
 
   canConfirm(match: BracketMatch): boolean {
-    if (match.locked || !match.slotA.player || !match.slotB.player) {
+    if (match.locked || match.backendMatchId === null || !match.slotA.player || !match.slotB.player) {
       return false;
     }
     const { a, b } = this.draftFor(match);
@@ -258,7 +268,7 @@ export class TopCutComponent {
   }
 
   pickWinner(match: BracketMatch, side: 'A' | 'B'): void {
-    if (match.locked || !match.slotA.player || !match.slotB.player) {
+    if (match.locked || match.backendMatchId === null || !match.slotA.player || !match.slotB.player) {
       return;
     }
     const draft = this.draftFor(match);
@@ -289,30 +299,7 @@ export class TopCutComponent {
   }
 
   private resolveBackendMatchId(match: BracketMatch): number | null {
-    const p1Id = match.slotA.player?.entryId;
-    const p2Id = match.slotB.player?.entryId;
-    if (!p1Id || !p2Id) {
-      return null;
-    }
-
-    const candidates = (this.matches() ?? []).filter(
-      (m) => m.stage.toLowerCase() !== 'swiss'
-    );
-    const matched = candidates.find((m) => {
-      const m1 = m.player1.entryId;
-      const m2 = m.player2?.entryId;
-      const samePair =
-        (m1 === p1Id && m2 === p2Id) || (m1 === p2Id && m2 === p1Id);
-      if (!samePair) {
-        return false;
-      }
-      if (match.roundIndex >= 0 && m.roundNumber > 0) {
-        return m.roundNumber === match.roundIndex + 1;
-      }
-      return true;
-    });
-
-    return matched?.id ?? null;
+    return match.backendMatchId;
   }
 
   private persistAndEmit(
@@ -357,36 +344,6 @@ export class TopCutComponent {
     }
   }
 
-  undo(match: BracketMatch): void {
-    const current = cloneState(this.state());
-    const destLocked = this.isDownstreamLocked(current, match);
-    if (destLocked) {
-      this.errorByMatch.update((e) => ({
-        ...e,
-        [match.id]: 'Reset later matches before undoing this one.',
-      }));
-      return;
-    }
-    this.state.set(resetMatch(current, match.id));
-    this.draftScores.update((all) => {
-      const copy = { ...all };
-      delete copy[match.id];
-      return copy;
-    });
-    this.selectedSideByMatch.update((sides) => {
-      const copy = { ...sides };
-      delete copy[match.id];
-      return copy;
-    });
-    this.clearError(match.id);
-    if (match.isFinal) {
-      this.championChange.emit(null);
-    }
-  }
-
-  canUndo(match: BracketMatch): boolean {
-    return match.locked && !this.isDownstreamLocked(this.state(), match);
-  }
 
   imgError(event: Event): void {
     const img = event.target as HTMLImageElement;
@@ -409,12 +366,4 @@ export class TopCutComponent {
     });
   }
 
-  private isDownstreamLocked(state: BracketState, match: BracketMatch): boolean {
-    if (match.isThirdPlace || match.isFinal) {
-      return false;
-    }
-    const nextRound = state.rounds[match.roundIndex + 1];
-    const next = nextRound?.matches[Math.floor(match.matchIndex / 2)];
-    return !!next?.locked;
-  }
 }

@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using BeybladeTournamentServer.SocketMessage;
+using BeybladeTournamentServer.TournamentLogic;
 using Microsoft.Data.Sqlite;
 
 namespace BeybladeTournamentServer.Services;
@@ -506,11 +507,25 @@ public sealed class TournamentEditService
       CancellationToken cancellationToken)
   {
     string? byeRecipientName = null;
+    var droppedEntryIds = new HashSet<long> { droppedEntryId };
 
-    var openMatches = new List<(long MatchId, long Player1EntryId, long? Player2EntryId)>();
+    await using (var droppedCmd = new SqliteCommand(
+        "SELECT id FROM tournament_entries WHERE tournament_id = @tournamentId AND is_dropped = 1;",
+        connection,
+        tx))
+    {
+      droppedCmd.Parameters.AddWithValue("@tournamentId", tournamentId);
+      await using var reader = await droppedCmd.ExecuteReaderAsync(cancellationToken);
+      while (await reader.ReadAsync(cancellationToken))
+      {
+        droppedEntryIds.Add(reader.GetInt64(0));
+      }
+    }
+
+    var openMatches = new List<(long MatchId, PlannedMatch Match)>();
     await using (var selectCmd = new SqliteCommand(
         """
-        SELECT id, player1_entry_id, player2_entry_id
+        SELECT id, stage, round_number, bracket_slot, player1_entry_id, player2_entry_id
         FROM matches
         WHERE tournament_id = @tournamentId
           AND is_completed = 0
@@ -526,46 +541,41 @@ public sealed class TournamentEditService
       {
         openMatches.Add((
             reader.GetInt64(0),
-            reader.GetInt64(1),
-            reader.IsDBNull(2) ? null : reader.GetInt64(2)));
+            new PlannedMatch(
+                Stage: reader.GetString(1),
+                RoundNumber: reader.GetInt32(2),
+                BracketSlot: reader.GetInt32(3),
+                Player1EntryId: reader.GetInt64(4),
+                Player2EntryId: reader.IsDBNull(5) ? null : reader.GetInt64(5),
+                IsBye: false)));
       }
     }
 
-    foreach (var match in openMatches)
+    foreach (var openMatch in openMatches)
     {
-      long? opponentEntryId = match.Player1EntryId == droppedEntryId
-          ? match.Player2EntryId
-          : match.Player1EntryId;
-
-      if (!opponentEntryId.HasValue)
+      var resolution = AutomaticByeHandler.CollapseDroppedSides(
+          new[] { openMatch.Match }, droppedEntryIds);
+      if (resolution.Count == 0)
       {
-        await MatchWriter.VoidMatchAsync(connection, tx, match.MatchId, cancellationToken);
+        await MatchWriter.VoidMatchAsync(connection, tx, openMatch.MatchId, cancellationToken);
         continue;
       }
 
-      var opponentDropped = false;
-      await using (var droppedCmd = new SqliteCommand(
-          "SELECT is_dropped FROM tournament_entries WHERE id = @entryId LIMIT 1;",
-          connection,
-          tx))
+      var bye = resolution[0];
+      if (!bye.IsBye || bye.Player2EntryId is not null)
       {
-        droppedCmd.Parameters.AddWithValue("@entryId", opponentEntryId.Value);
-        var droppedObj = await droppedCmd.ExecuteScalarAsync(cancellationToken);
-        opponentDropped = droppedObj is not null && Convert.ToInt32(droppedObj) != 0;
-      }
-
-      if (opponentDropped)
-      {
-        await MatchWriter.VoidMatchAsync(connection, tx, match.MatchId, cancellationToken);
-        continue;
+        // The selected match necessarily contains the player being dropped. If the
+        // pure rule handler ever returns a live pairing here, fail rather than silently
+        // persisting an unexpected result.
+        throw new InvalidOperationException("Dropped-match resolution did not produce a bye or void result.");
       }
 
       await MatchWriter.CompleteMatchAsByeAsync(
           connection,
           tx,
           tournamentId,
-          match.MatchId,
-          opponentEntryId.Value,
+          openMatch.MatchId,
+          bye.Player1EntryId,
           cancellationToken);
 
       await using var nameCmd = new SqliteCommand(
@@ -578,7 +588,7 @@ public sealed class TournamentEditService
           """,
           connection,
           tx);
-      nameCmd.Parameters.AddWithValue("@entryId", opponentEntryId.Value);
+      nameCmd.Parameters.AddWithValue("@entryId", bye.Player1EntryId);
       var nameObj = await nameCmd.ExecuteScalarAsync(cancellationToken);
       byeRecipientName = Convert.ToString(nameObj);
     }

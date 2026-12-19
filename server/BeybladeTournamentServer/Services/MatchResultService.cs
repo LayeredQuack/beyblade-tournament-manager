@@ -253,63 +253,14 @@ public sealed class MatchResultService
 
       var isKnockout = !string.Equals(stage, MatchStageValues.Swiss, StringComparison.OrdinalIgnoreCase);
 
-      await using (var updatePlayer1EntryCmd = new SqliteCommand(
-          """
-                UPDATE tournament_entries
-                SET wins = wins + @winDelta,
-                    losses = losses + @lossDelta,
-                    points_given = points_given + @pointsGiven,
-                    points_received = points_received + @pointsReceived,
-                    three_point_finishes = three_point_finishes + @threeFinishes,
-                    two_point_finishes = two_point_finishes + @twoFinishes,
-                    one_point_finishes = one_point_finishes + @oneFinishes,
-                    is_eliminated = CASE WHEN @eliminate = 1 THEN 1 ELSE is_eliminated END
-                WHERE id = @entryId AND tournament_id = @tournamentId;
-                """,
-          connection,
-          tx))
-      {
-        updatePlayer1EntryCmd.Parameters.AddWithValue("@winDelta", deltaP1Win);
-        updatePlayer1EntryCmd.Parameters.AddWithValue("@lossDelta", deltaP1Loss);
-        updatePlayer1EntryCmd.Parameters.AddWithValue("@pointsGiven", deltaP1PointsGiven);
-        updatePlayer1EntryCmd.Parameters.AddWithValue("@pointsReceived", deltaP1PointsReceived);
-        updatePlayer1EntryCmd.Parameters.AddWithValue("@threeFinishes", deltaP1Three);
-        updatePlayer1EntryCmd.Parameters.AddWithValue("@twoFinishes", deltaP1Two);
-        updatePlayer1EntryCmd.Parameters.AddWithValue("@oneFinishes", deltaP1One);
-        updatePlayer1EntryCmd.Parameters.AddWithValue("@eliminate", !p1Won && isKnockout ? 1 : 0);
-        updatePlayer1EntryCmd.Parameters.AddWithValue("@entryId", player1EntryId);
-        updatePlayer1EntryCmd.Parameters.AddWithValue("@tournamentId", request.TournamentId);
-        await updatePlayer1EntryCmd.ExecuteNonQueryAsync(cancellationToken);
-      }
-
-      await using (var updatePlayer2EntryCmd = new SqliteCommand(
-          """
-                UPDATE tournament_entries
-                SET wins = wins + @winDelta,
-                    losses = losses + @lossDelta,
-                    points_given = points_given + @pointsGiven,
-                    points_received = points_received + @pointsReceived,
-                    three_point_finishes = three_point_finishes + @threeFinishes,
-                    two_point_finishes = two_point_finishes + @twoFinishes,
-                    one_point_finishes = one_point_finishes + @oneFinishes,
-                    is_eliminated = CASE WHEN @eliminate = 1 THEN 1 ELSE is_eliminated END
-                WHERE id = @entryId AND tournament_id = @tournamentId;
-                """,
-          connection,
-          tx))
-      {
-        updatePlayer2EntryCmd.Parameters.AddWithValue("@winDelta", deltaP2Win);
-        updatePlayer2EntryCmd.Parameters.AddWithValue("@lossDelta", deltaP2Loss);
-        updatePlayer2EntryCmd.Parameters.AddWithValue("@pointsGiven", deltaP2PointsGiven);
-        updatePlayer2EntryCmd.Parameters.AddWithValue("@pointsReceived", deltaP2PointsReceived);
-        updatePlayer2EntryCmd.Parameters.AddWithValue("@threeFinishes", deltaP2Three);
-        updatePlayer2EntryCmd.Parameters.AddWithValue("@twoFinishes", deltaP2Two);
-        updatePlayer2EntryCmd.Parameters.AddWithValue("@oneFinishes", deltaP2One);
-        updatePlayer2EntryCmd.Parameters.AddWithValue("@eliminate", p1Won && isKnockout ? 1 : 0);
-        updatePlayer2EntryCmd.Parameters.AddWithValue("@entryId", p2Id);
-        updatePlayer2EntryCmd.Parameters.AddWithValue("@tournamentId", request.TournamentId);
-        await updatePlayer2EntryCmd.ExecuteNonQueryAsync(cancellationToken);
-      }
+      await ApplyEntryStatsDeltaAsync(
+          connection, tx, player1EntryId, request.TournamentId,
+          deltaP1Win, deltaP1Loss, deltaP1PointsGiven, deltaP1PointsReceived,
+          deltaP1Three, deltaP1Two, deltaP1One, !p1Won && isKnockout, cancellationToken);
+      await ApplyEntryStatsDeltaAsync(
+          connection, tx, p2Id, request.TournamentId,
+          deltaP2Win, deltaP2Loss, deltaP2PointsGiven, deltaP2PointsReceived,
+          deltaP2Three, deltaP2Two, deltaP2One, p1Won && isKnockout, cancellationToken);
 
       await using (var ensureLifetimeRowsCmd = new SqliteCommand(
           """
@@ -324,69 +275,16 @@ public sealed class MatchResultService
         await ensureLifetimeRowsCmd.ExecuteNonQueryAsync(cancellationToken);
       }
 
-      await using (var updatePlayer1LifetimeCmd = new SqliteCommand(
-          """
-                UPDATE player_lifetime_stats
-                SET wins = wins + @winDelta,
-                    losses = losses + @lossDelta,
-                    points_given = points_given + @pointsGiven,
-                    points_received = points_received + @pointsReceived,
-                    three_point_finishes = three_point_finishes + @threeFinishes,
-                    two_point_finishes = two_point_finishes + @twoFinishes,
-                    one_point_finishes = one_point_finishes + @oneFinishes,
-                    three_point_lost = three_point_lost + @threeLost,
-                    two_point_lost = two_point_lost + @twoLost,
-                    one_point_lost = one_point_lost + @oneLost
-                WHERE player_id = @playerId;
-                """,
-          connection,
-          tx))
-      {
-        updatePlayer1LifetimeCmd.Parameters.AddWithValue("@winDelta", deltaP1Win);
-        updatePlayer1LifetimeCmd.Parameters.AddWithValue("@lossDelta", deltaP1Loss);
-        updatePlayer1LifetimeCmd.Parameters.AddWithValue("@pointsGiven", deltaP1PointsGiven);
-        updatePlayer1LifetimeCmd.Parameters.AddWithValue("@pointsReceived", deltaP1PointsReceived);
-        updatePlayer1LifetimeCmd.Parameters.AddWithValue("@threeFinishes", deltaP1Three);
-        updatePlayer1LifetimeCmd.Parameters.AddWithValue("@twoFinishes", deltaP1Two);
-        updatePlayer1LifetimeCmd.Parameters.AddWithValue("@oneFinishes", deltaP1One);
-        updatePlayer1LifetimeCmd.Parameters.AddWithValue("@threeLost", deltaP2Three);
-        updatePlayer1LifetimeCmd.Parameters.AddWithValue("@twoLost", deltaP2Two);
-        updatePlayer1LifetimeCmd.Parameters.AddWithValue("@oneLost", deltaP2One);
-        updatePlayer1LifetimeCmd.Parameters.AddWithValue("@playerId", p1PlayerId);
-        await updatePlayer1LifetimeCmd.ExecuteNonQueryAsync(cancellationToken);
-      }
-
-      await using (var updatePlayer2LifetimeCmd = new SqliteCommand(
-          """
-                UPDATE player_lifetime_stats
-                SET wins = wins + @winDelta,
-                    losses = losses + @lossDelta,
-                    points_given = points_given + @pointsGiven,
-                    points_received = points_received + @pointsReceived,
-                    three_point_finishes = three_point_finishes + @threeFinishes,
-                    two_point_finishes = two_point_finishes + @twoFinishes,
-                    one_point_finishes = one_point_finishes + @oneFinishes,
-                    three_point_lost = three_point_lost + @threeLost,
-                    two_point_lost = two_point_lost + @twoLost,
-                    one_point_lost = one_point_lost + @oneLost
-                WHERE player_id = @playerId;
-                """,
-          connection,
-          tx))
-      {
-        updatePlayer2LifetimeCmd.Parameters.AddWithValue("@winDelta", deltaP2Win);
-        updatePlayer2LifetimeCmd.Parameters.AddWithValue("@lossDelta", deltaP2Loss);
-        updatePlayer2LifetimeCmd.Parameters.AddWithValue("@pointsGiven", deltaP2PointsGiven);
-        updatePlayer2LifetimeCmd.Parameters.AddWithValue("@pointsReceived", deltaP2PointsReceived);
-        updatePlayer2LifetimeCmd.Parameters.AddWithValue("@threeFinishes", deltaP2Three);
-        updatePlayer2LifetimeCmd.Parameters.AddWithValue("@twoFinishes", deltaP2Two);
-        updatePlayer2LifetimeCmd.Parameters.AddWithValue("@oneFinishes", deltaP2One);
-        updatePlayer2LifetimeCmd.Parameters.AddWithValue("@threeLost", deltaP1Three);
-        updatePlayer2LifetimeCmd.Parameters.AddWithValue("@twoLost", deltaP1Two);
-        updatePlayer2LifetimeCmd.Parameters.AddWithValue("@oneLost", deltaP1One);
-        updatePlayer2LifetimeCmd.Parameters.AddWithValue("@playerId", p2PlayerId);
-        await updatePlayer2LifetimeCmd.ExecuteNonQueryAsync(cancellationToken);
-      }
+      await ApplyLifetimeStatsDeltaAsync(
+          connection, tx, p1PlayerId,
+          deltaP1Win, deltaP1Loss, deltaP1PointsGiven, deltaP1PointsReceived,
+          deltaP1Three, deltaP1Two, deltaP1One,
+          deltaP2Three, deltaP2Two, deltaP2One, cancellationToken);
+      await ApplyLifetimeStatsDeltaAsync(
+          connection, tx, p2PlayerId,
+          deltaP2Win, deltaP2Loss, deltaP2PointsGiven, deltaP2PointsReceived,
+          deltaP2Three, deltaP2Two, deltaP2One,
+          deltaP1Three, deltaP1Two, deltaP1One, cancellationToken);
 
       await _roundProgression.TryAdvanceIfRoundCompleteAsync(
           connection,
@@ -413,4 +311,95 @@ public sealed class MatchResultService
     var snapshot = await _queryService.GetTournamentAsync(request.TournamentId, cancellationToken);
     return snapshot ?? throw new KeyNotFoundException($"Tournament with ID {request.TournamentId} not found.");
   }
+
+  private static async Task ApplyEntryStatsDeltaAsync(
+      SqliteConnection connection,
+      SqliteTransaction tx,
+      long entryId,
+      long tournamentId,
+      int winDelta,
+      int lossDelta,
+      int pointsGivenDelta,
+      int pointsReceivedDelta,
+      int threeFinishesDelta,
+      int twoFinishesDelta,
+      int oneFinishesDelta,
+      bool eliminate,
+      CancellationToken cancellationToken)
+  {
+    await using var cmd = new SqliteCommand(
+        """
+        UPDATE tournament_entries
+        SET wins = wins + @winDelta,
+            losses = losses + @lossDelta,
+            points_given = points_given + @pointsGiven,
+            points_received = points_received + @pointsReceived,
+            three_point_finishes = three_point_finishes + @threeFinishes,
+            two_point_finishes = two_point_finishes + @twoFinishes,
+            one_point_finishes = one_point_finishes + @oneFinishes,
+            is_eliminated = CASE WHEN @eliminate = 1 THEN 1 ELSE is_eliminated END
+        WHERE id = @entryId AND tournament_id = @tournamentId;
+        """,
+        connection,
+        tx);
+    cmd.Parameters.AddWithValue("@winDelta", winDelta);
+    cmd.Parameters.AddWithValue("@lossDelta", lossDelta);
+    cmd.Parameters.AddWithValue("@pointsGiven", pointsGivenDelta);
+    cmd.Parameters.AddWithValue("@pointsReceived", pointsReceivedDelta);
+    cmd.Parameters.AddWithValue("@threeFinishes", threeFinishesDelta);
+    cmd.Parameters.AddWithValue("@twoFinishes", twoFinishesDelta);
+    cmd.Parameters.AddWithValue("@oneFinishes", oneFinishesDelta);
+    cmd.Parameters.AddWithValue("@eliminate", eliminate ? 1 : 0);
+    cmd.Parameters.AddWithValue("@entryId", entryId);
+    cmd.Parameters.AddWithValue("@tournamentId", tournamentId);
+    await cmd.ExecuteNonQueryAsync(cancellationToken);
+  }
+
+  private static async Task ApplyLifetimeStatsDeltaAsync(
+      SqliteConnection connection,
+      SqliteTransaction tx,
+      long playerId,
+      int winDelta,
+      int lossDelta,
+      int pointsGivenDelta,
+      int pointsReceivedDelta,
+      int threeFinishesDelta,
+      int twoFinishesDelta,
+      int oneFinishesDelta,
+      int threeLostDelta,
+      int twoLostDelta,
+      int oneLostDelta,
+      CancellationToken cancellationToken)
+  {
+    await using var cmd = new SqliteCommand(
+        """
+        UPDATE player_lifetime_stats
+        SET wins = wins + @winDelta,
+            losses = losses + @lossDelta,
+            points_given = points_given + @pointsGiven,
+            points_received = points_received + @pointsReceived,
+            three_point_finishes = three_point_finishes + @threeFinishes,
+            two_point_finishes = two_point_finishes + @twoFinishes,
+            one_point_finishes = one_point_finishes + @oneFinishes,
+            three_point_lost = three_point_lost + @threeLost,
+            two_point_lost = two_point_lost + @twoLost,
+            one_point_lost = one_point_lost + @oneLost
+        WHERE player_id = @playerId;
+        """,
+        connection,
+        tx);
+    cmd.Parameters.AddWithValue("@winDelta", winDelta);
+    cmd.Parameters.AddWithValue("@lossDelta", lossDelta);
+    cmd.Parameters.AddWithValue("@pointsGiven", pointsGivenDelta);
+    cmd.Parameters.AddWithValue("@pointsReceived", pointsReceivedDelta);
+    cmd.Parameters.AddWithValue("@threeFinishes", threeFinishesDelta);
+    cmd.Parameters.AddWithValue("@twoFinishes", twoFinishesDelta);
+    cmd.Parameters.AddWithValue("@oneFinishes", oneFinishesDelta);
+    cmd.Parameters.AddWithValue("@threeLost", threeLostDelta);
+    cmd.Parameters.AddWithValue("@twoLost", twoLostDelta);
+    cmd.Parameters.AddWithValue("@oneLost", oneLostDelta);
+    cmd.Parameters.AddWithValue("@playerId", playerId);
+    await cmd.ExecuteNonQueryAsync(cancellationToken);
+  }
+
 }

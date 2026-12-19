@@ -26,8 +26,11 @@ export function extractPlayers(
   }
 
   const seen = new Map<number, BracketPlayer>();
+  const allMatches = matches ?? [];
+  const bracketMatches = allMatches.filter((match) => match.stage.toLowerCase() !== 'swiss');
+  const sourceMatches = bracketMatches.length > 0 ? bracketMatches : allMatches;
 
-  for (const match of matches ?? []) {
+  for (const match of sourceMatches) {
     const candidates: Array<{
       entryId: number | null;
       name: string;

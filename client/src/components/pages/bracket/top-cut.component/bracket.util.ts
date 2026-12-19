@@ -1,3 +1,4 @@
+import type { TournamentMatch } from '../../../../generated/socket-message';
 export interface BracketPlayer {
   id: string;
   entryId: number;
@@ -18,6 +19,7 @@ export interface BracketSlot {
 
 export interface BracketMatch {
   id: string;
+  backendMatchId: number | null;
   roundIndex: number;
   matchIndex: number;
   label: string;
@@ -120,6 +122,7 @@ export function buildEmptyBracket(
     for (let m = 0; m < matchCount; m++) {
       matches.push({
         id: `r${r}-m${m}`,
+        backendMatchId: null,
         roundIndex: r,
         matchIndex: m,
         label: `M${m + 1}`,
@@ -140,6 +143,7 @@ export function buildEmptyBracket(
   const thirdPlace: BracketMatch | null = includeThirdPlace && totalRounds >= 2
     ? {
         id: 'third-place',
+        backendMatchId: null,
         roundIndex: -1,
         matchIndex: 0,
         label: '3rd Place',
@@ -183,6 +187,110 @@ export function seedPlayersIntoBracket(
   });
 
   return applyByes(state);
+}
+
+/**
+ * Reconstructs the client bracket from authoritative server matches.
+ * The opening round is hydrated by its persisted bracket slots first, preserving
+ * the original bracket shape when a player drops and the server converts a match
+ * into a bye. Completed results are then replayed in round order.
+ */
+export function hydrateBracketFromMatches(state: BracketState, matches: TournamentMatch[]): BracketState {
+  const planned = [...(matches ?? [])]
+    .filter((m) => m.stage.toLowerCase() !== 'swiss')
+    .sort((a, b) => a.roundNumber - b.roundNumber || a.bracketSlot - b.bracketSlot || a.id - b.id);
+
+  const firstRound = state.rounds[0];
+  const openingMatches = planned.filter(
+    (match) => match.stage.toLowerCase() === 'topcut' && match.roundNumber === 1,
+  );
+
+  if (firstRound && openingMatches.length > 0) {
+    // Keep active player objects from the seed projection, but let persisted match
+    // slots—not a fresh standings sort—decide their bracket positions.
+    const playersByEntryId = new Map<number, BracketPlayer>();
+    for (const match of firstRound.matches) {
+      for (const slot of [match.slotA, match.slotB]) {
+        if (slot.player) playersByEntryId.set(slot.player.entryId, slot.player);
+      }
+    }
+
+    for (const match of firstRound.matches) {
+      match.slotA = emptySlot();
+      match.slotB = emptySlot();
+      match.locked = false;
+      match.backendMatchId = null;
+    }
+    for (const round of state.rounds.slice(1)) {
+      for (const match of round.matches) {
+        match.slotA = emptySlot();
+        match.slotB = emptySlot();
+        match.locked = false;
+        match.backendMatchId = null;
+      }
+    }
+    if (state.thirdPlace) {
+      state.thirdPlace.slotA = emptySlot();
+      state.thirdPlace.slotB = emptySlot();
+      state.thirdPlace.locked = false;
+      state.thirdPlace.backendMatchId = null;
+    }
+    state.champion = null;
+    state.thirdPlaceFinisher = null;
+
+    for (const backend of openingMatches) {
+      const target = firstRound.matches[backend.bracketSlot - 1];
+      if (!target) continue;
+      target.slotA = slotFromPlayer(playersByEntryId.get(backend.player1.entryId) ?? null);
+      target.slotB = slotFromPlayer(
+        backend.player2 ? playersByEntryId.get(backend.player2.entryId) ?? null : null,
+      );
+      target.backendMatchId = backend.id;
+    }
+  }
+
+  for (const backend of planned) {
+    const third = backend.stage.toLowerCase() === 'thirdplace';
+    const target = third ? state.thirdPlace : state.rounds[backend.roundNumber - 1]?.matches[backend.bracketSlot - 1];
+    if (!target) continue;
+
+    if (backend.isBye || backend.player2 === null) {
+      target.backendMatchId = backend.id;
+      const recipient = target.slotA.player?.entryId === backend.player1.entryId ? target.slotA
+        : target.slotB.player?.entryId === backend.player1.entryId ? target.slotB : null;
+      if (recipient && backend.winnerEntryId === backend.player1.entryId) {
+        const bye = recipient === target.slotA ? target.slotB : target.slotA;
+        recipient.isWinner = true;
+        recipient.isLoser = false;
+        bye.isBye = true;
+        bye.isLoser = true;
+        target.locked = true;
+        advanceWinner(state, target, recipient.player);
+      } else if (backend.isCompleted && backend.winnerEntryId === null) {
+        // A double-drop void has no advancing player and must not look editable.
+        target.slotA = emptySlot(true);
+        target.slotB = emptySlot(true);
+        target.locked = true;
+      }
+      continue;
+    }
+
+    const samePair =
+      (target.slotA.player?.entryId === backend.player1.entryId && target.slotB.player?.entryId === backend.player2.entryId) ||
+      (target.slotA.player?.entryId === backend.player2.entryId && target.slotB.player?.entryId === backend.player1.entryId);
+    if (!samePair) continue;
+    target.backendMatchId = backend.id;
+    if (!backend.isCompleted || backend.winnerEntryId === null) continue;
+
+    const scoreA = target.slotA.player?.entryId === backend.player1.entryId ? backend.player1Points : backend.player2Points;
+    const scoreB = target.slotB.player?.entryId === backend.player2.entryId ? backend.player2Points : backend.player1Points;
+    const winnerSide = target.slotA.player?.entryId === backend.winnerEntryId ? 'A'
+      : target.slotB.player?.entryId === backend.winnerEntryId ? 'B' : null;
+    if (!winnerSide) continue;
+    const result = applyMatchResult(state, target.id, scoreA, scoreB, winnerSide);
+    if (result.match) result.match.backendMatchId = backend.id;
+  }
+  return state;
 }
 
 export function applyByes(state: BracketState): BracketState {

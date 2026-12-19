@@ -301,6 +301,20 @@ export class TournamentService {
     this.ws.sendJson(envelope);
   }
 
+  /** Applies complete snapshots consistently regardless of socket event type. */
+  private applyTournamentSnapshot(snapshot: TournamentSnapshot): void {
+    const tournament = snapshot.tournament;
+    if (!tournament || !Number.isFinite(tournament.id) || tournament.id <= 0) return;
+    this.currentTournament.set(snapshot);
+    this.selectedTournamentId.set(tournament.id);
+    this.activeTournaments.update((list) => {
+      if (tournament.status === TournamentStatusValues.completed) {
+        return list.filter((item) => item.id !== tournament.id);
+      }
+      return [tournament, ...list.filter((item) => item.id !== tournament.id)];
+    });
+  }
+
   private handleSocketMessage(raw: string): void {
     try {
       const envelope = JSON.parse(raw) as SocketEnvelope<unknown>;
@@ -369,12 +383,7 @@ export class TournamentService {
           const payload = envelope.payload as TournamentStateResponsePayload | undefined;
           const snapshot = payload?.tournament;
           if (snapshot?.tournament?.id) {
-            this.currentTournament.set(snapshot);
-            this.selectedTournamentId.set(snapshot.tournament.id);
-            this.activeTournaments.update((list) => {
-              const next = list.filter((item) => item.id !== snapshot.tournament.id);
-              return [snapshot.tournament, ...next];
-            });
+            this.applyTournamentSnapshot(snapshot);
           }
           return;
         }
@@ -383,8 +392,7 @@ export class TournamentService {
           const payload = envelope.payload as TournamentChangedEventPayload | undefined;
           const snapshot = payload?.tournament;
           if (snapshot?.tournament?.id) {
-            this.currentTournament.set(snapshot);
-            this.selectedTournamentId.set(snapshot.tournament.id);
+            this.applyTournamentSnapshot(snapshot);
           }
           return;
         }

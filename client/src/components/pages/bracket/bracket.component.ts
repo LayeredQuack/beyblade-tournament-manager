@@ -13,6 +13,7 @@ import {
 } from '../../../generated/socket-message';
 import { SwissMatchSaveEvent } from './swiss/swiss-row.component/swiss-row.component';
 import { ActiveTournamentSelectorComponent } from '../../shared/active-tournament-selector.component';
+import { sortTournamentStandings } from './standings.util';
 
 type StageView = 'swiss' | 'top-cut';
 
@@ -72,38 +73,9 @@ export class BracketComponent implements OnInit {
     );
   });
 
-  protected readonly rankedStandings = computed<TournamentStanding[]>(() => {
-    const entries = [...(this.tournament()?.standings ?? [])];
-    return entries.sort((a, b) => {
-      if (a.player.isDropped !== b.player.isDropped) {
-        return a.player.isDropped ? 1 : -1;
-      }
-      if (a.player.isEliminated !== b.player.isEliminated) {
-        return a.player.isEliminated ? 1 : -1;
-      }
-      if (b.wins !== a.wins) {
-        return b.wins - a.wins;
-      }
-      if (b.threePointFinishes !== a.threePointFinishes) {
-        return b.threePointFinishes - a.threePointFinishes;
-      }
-      if (b.twoPointFinishes !== a.twoPointFinishes) {
-        return b.twoPointFinishes - a.twoPointFinishes;
-      }
-      if (b.onePointFinishes !== a.onePointFinishes) {
-        return b.onePointFinishes - a.onePointFinishes;
-      }
-      const diffA = a.pointsGiven - a.pointsReceived;
-      const diffB = b.pointsGiven - b.pointsReceived;
-      if (diffB !== diffA) {
-        return diffB - diffA;
-      }
-      if (b.pointsGiven !== a.pointsGiven) {
-        return b.pointsGiven - a.pointsGiven;
-      }
-      return a.player.seed - b.player.seed;
-    });
-  });
+  protected readonly rankedStandings = computed<TournamentStanding[]>(() =>
+    sortTournamentStandings(this.tournament()?.standings ?? [])
+  );
 
   constructor() {
     this.tournamentService.errors$

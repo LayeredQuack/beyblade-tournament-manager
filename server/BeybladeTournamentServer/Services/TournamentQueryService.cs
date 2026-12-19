@@ -97,7 +97,7 @@ public sealed class TournamentQueryService
       throw new KeyNotFoundException($"Tournament with ID {tournamentId} not found.");
     }
 
-    const string entriesSql = """
+    var entriesSql = $"""
             SELECT
                 te.id,
                 te.player_id,
@@ -118,15 +118,7 @@ public sealed class TournamentQueryService
             JOIN players p ON te.player_id = p.id
             WHERE te.tournament_id = @tournamentId
             ORDER BY
-                CASE WHEN te.is_dropped = 0 THEN 0 ELSE 1 END,
-                CASE WHEN te.is_eliminated = 0 THEN 0 ELSE 1 END,
-                te.wins DESC,
-                te.three_point_finishes DESC,
-                te.two_point_finishes DESC,
-                te.one_point_finishes DESC,
-                (te.points_given - te.points_received) DESC,
-                te.points_given DESC,
-                te.seed ASC;
+                {TournamentStandingsOrder.Sql};
             """;
 
     var players = new List<TournamentPlayer>();

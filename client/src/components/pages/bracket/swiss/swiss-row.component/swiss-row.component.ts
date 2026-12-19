@@ -3,6 +3,7 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { TournamentMatch } from '../../../../../generated/socket-message';
 import { PointButtonsComponent } from '../../../../shared/point-buttons.component';
+import { addFinishPoints } from '../../scoring.util';
 
 export interface SwissMatchSaveEvent {
   matchId: number;
@@ -103,7 +104,7 @@ export class SwissRowComponent {
     }
 
     if (player === 1) {
-      this.draftP1Points.update((current) => Math.max(0, Number(current)) + points);
+      this.draftP1Points.update((current) => addFinishPoints(Number(current), points));
       if (points === 3) {
         this.draftP1ThreeFinishes.update((count) => count + 1);
       } else if (points === 2) {
@@ -112,7 +113,7 @@ export class SwissRowComponent {
         this.draftP1OneFinishes.update((count) => count + 1);
       }
     } else {
-      this.draftP2Points.update((current) => Math.max(0, Number(current)) + points);
+      this.draftP2Points.update((current) => addFinishPoints(Number(current), points));
       if (points === 3) {
         this.draftP2ThreeFinishes.update((count) => count + 1);
       } else if (points === 2) {

@@ -6,6 +6,12 @@ namespace BeybladeTournamentServer.Services;
 
 public sealed class RoundProgressionService
 {
+  private readonly record struct RoundReadiness(int MatchCount, int IncompleteCount)
+  {
+    public bool HasMatches => MatchCount > 0;
+    public bool IsComplete => HasMatches && IncompleteCount == 0;
+  }
+
   private enum AdvanceResult
   {
     NotReady,
@@ -197,15 +203,10 @@ public sealed class RoundProgressionService
       bool throwIfNotReady,
       CancellationToken cancellationToken)
   {
-    var (matchCount, incompleteCount) = await CountRoundMatchesAsync(
-        connection,
-        tx,
-        tournamentId,
-        MatchStageValues.Swiss,
-        currentRound,
-        cancellationToken);
+    var readiness = await GetRoundReadinessAsync(
+        connection, tx, tournamentId, MatchStageValues.Swiss, currentRound, cancellationToken);
 
-    if (matchCount == 0)
+    if (!readiness.HasMatches)
     {
       if (throwIfNotReady)
       {
@@ -216,12 +217,12 @@ public sealed class RoundProgressionService
       return AdvanceResult.NotReady;
     }
 
-    if (incompleteCount > 0)
+    if (!readiness.IsComplete)
     {
       if (throwIfNotReady)
       {
         throw new InvalidOperationException(
-            $"Round {currentRound} still has {incompleteCount} unfinished match(es).");
+            $"Round {currentRound} still has {readiness.IncompleteCount} unfinished match(es).");
       }
 
       return AdvanceResult.NotReady;
@@ -359,17 +360,7 @@ public sealed class RoundProgressionService
             1,
             cancellationToken))
     {
-      await using var statusCmd = new SqliteCommand(
-          """
-          UPDATE tournaments
-          SET status = @status, current_round = 1
-          WHERE id = @tournamentId;
-          """,
-          connection,
-          tx);
-      statusCmd.Parameters.AddWithValue("@status", TournamentStatusValues.TopCut);
-      statusCmd.Parameters.AddWithValue("@tournamentId", tournamentId);
-      await statusCmd.ExecuteNonQueryAsync(cancellationToken);
+      await SetTournamentStageAsync(connection, tx, tournamentId, TournamentStatusValues.TopCut, 1, cancellationToken);
       return AdvanceResult.AlreadyDone;
     }
 
@@ -406,17 +397,7 @@ public sealed class RoundProgressionService
           plannedMatches,
           cancellationToken);
 
-      await using var topCutCmd = new SqliteCommand(
-          """
-          UPDATE tournaments
-          SET status = @status, current_round = 1
-          WHERE id = @tournamentId;
-          """,
-          connection,
-          tx);
-      topCutCmd.Parameters.AddWithValue("@status", TournamentStatusValues.TopCut);
-      topCutCmd.Parameters.AddWithValue("@tournamentId", tournamentId);
-      await topCutCmd.ExecuteNonQueryAsync(cancellationToken);
+      await SetTournamentStageAsync(connection, tx, tournamentId, TournamentStatusValues.TopCut, 1, cancellationToken);
 
       _logger.LogInformation(
           "Seeded top cut of {CutSize} for tournament {TournamentId} with {MatchCount} opening matches.",
@@ -443,15 +424,10 @@ public sealed class RoundProgressionService
       bool throwIfNotReady,
       CancellationToken cancellationToken)
   {
-    var (matchCount, incompleteCount) = await CountRoundMatchesAsync(
-        connection,
-        tx,
-        tournamentId,
-        MatchStageValues.TopCut,
-        currentRound,
-        cancellationToken);
+    var readiness = await GetRoundReadinessAsync(
+        connection, tx, tournamentId, MatchStageValues.TopCut, currentRound, cancellationToken);
 
-    if (matchCount == 0)
+    if (!readiness.HasMatches)
     {
       if (throwIfNotReady)
       {
@@ -462,12 +438,12 @@ public sealed class RoundProgressionService
       return AdvanceResult.NotReady;
     }
 
-    if (incompleteCount > 0)
+    if (!readiness.IsComplete)
     {
       if (throwIfNotReady)
       {
         throw new InvalidOperationException(
-            $"Knockout round {currentRound} still has {incompleteCount} unfinished match(es).");
+            $"Knockout round {currentRound} still has {readiness.IncompleteCount} unfinished match(es).");
       }
 
       return AdvanceResult.NotReady;
@@ -662,6 +638,41 @@ public sealed class RoundProgressionService
     return true;
   }
 
+  private static async Task<RoundReadiness> GetRoundReadinessAsync(
+      SqliteConnection connection,
+      SqliteTransaction tx,
+      long tournamentId,
+      string stage,
+      int roundNumber,
+      CancellationToken cancellationToken)
+  {
+    var (matchCount, incompleteCount) = await CountRoundMatchesAsync(
+        connection, tx, tournamentId, stage, roundNumber, cancellationToken);
+    return new RoundReadiness(matchCount, incompleteCount);
+  }
+
+  private static async Task SetTournamentStageAsync(
+      SqliteConnection connection,
+      SqliteTransaction tx,
+      long tournamentId,
+      string status,
+      int currentRound,
+      CancellationToken cancellationToken)
+  {
+    await using var cmd = new SqliteCommand(
+        """
+        UPDATE tournaments
+        SET status = @status, current_round = @currentRound
+        WHERE id = @tournamentId;
+        """,
+        connection,
+        tx);
+    cmd.Parameters.AddWithValue("@status", status);
+    cmd.Parameters.AddWithValue("@currentRound", currentRound);
+    cmd.Parameters.AddWithValue("@tournamentId", tournamentId);
+    await cmd.ExecuteNonQueryAsync(cancellationToken);
+  }
+
   private static async Task<(int MatchCount, int IncompleteCount)> CountRoundMatchesAsync(
       SqliteConnection connection,
       SqliteTransaction tx,
@@ -775,19 +786,13 @@ public sealed class RoundProgressionService
     }
 
     await using var cmd = new SqliteCommand(
-        """
+        $"""
         SELECT id
         FROM tournament_entries
         WHERE tournament_id = @tournamentId
           AND is_dropped = 0
         ORDER BY
-            wins DESC,
-            three_point_finishes DESC,
-            two_point_finishes DESC,
-            one_point_finishes DESC,
-            (points_given - points_received) DESC,
-            points_given DESC,
-            seed ASC;
+            {TournamentStandingsOrder.Sql};
         """,
         connection,
         tx);

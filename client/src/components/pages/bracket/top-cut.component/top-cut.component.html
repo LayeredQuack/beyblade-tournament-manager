@@ -238,7 +238,7 @@
       <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none text-light"
         [class.fw-bold]="slot.isWinner || selectedSide(match) === side"
         [class.text-info]="slot.isWinner || selectedSide(match) === side"
-        [disabled]="match.locked || !match.slotA.player || !match.slotB.player" (click)="pickWinner(match, side)"
+        [disabled]="match.locked || match.backendMatchId === null || !match.slotA.player || !match.slotB.player" (click)="pickWinner(match, side)"
         [ngbTooltip]="match.locked ? '' : 'Advance this blader'">
         {{ slot.player.displayName }}
       </button>
@@ -251,7 +251,8 @@
 
     @if (!match.locked && match.slotA.player && match.slotB.player && slot.player && !slot.isBye) {
     <app-point-buttons [ariaLabel]="slot.player.displayName + ' finish actions'" resetTitle="Reset score"
-      (addPoints)="addFinishPoints(match, side, $event)" (resetPoints)="resetDraftScores(match)" />
+      [disabled]="match.backendMatchId === null" (addPoints)="addFinishPoints(match, side, $event)"
+      (resetPoints)="resetDraftScores(match)" />
     }
   </div>
 </ng-template>
@@ -259,7 +260,7 @@
 <ng-template #scoreInput let-match="match" let-side="side">
   <input type="number" min="0" step="1" class="form-control form-control-sm score-input"
     [class.is-invalid]="!!errorByMatch()[match.id]"
-    [disabled]="match.locked || !match.slotA.player || !match.slotB.player || match.slotA.isBye || match.slotB.isBye"
+    [disabled]="match.locked || match.backendMatchId === null || !match.slotA.player || !match.slotB.player || match.slotA.isBye || match.slotB.isBye"
     [value]="side === 'a' ? draftFor(match).a : draftFor(match).b"
     (input)="onScoreInput(match, side, $any($event.target).value)" (click)="$event.stopPropagation()"
     [attr.aria-label]="side === 'a' ? 'Player 1 score' : 'Player 2 score'" />
@@ -270,10 +271,9 @@
   <button type="button" class="btn btn-sm btn-primary" [disabled]="!canConfirm(match)" (click)="confirm(match)">
     Advance
   </button>
-  } @else if (canUndo(match)) {
-  <button type="button" class="btn btn-sm btn-outline-light" (click)="undo(match)">
-    Undo
-  </button>
+  @if (match.slotA.player && match.slotB.player && match.backendMatchId === null) {
+  <small class="top-cut-muted">Waiting for the server to create this match.</small>
+  }
   }
 </ng-template>
 

@@ -27,13 +27,15 @@
                 <th scope="col">BLADER 2</th>
                 <th scope="col">SCORE</th>
                 <th scope="col">WINNER</th>
-                <th scope="col" class="text-end" style="width: 8.5rem;">EDIT</th>
+                @if (!readOnly()) {
+                  <th scope="col" class="text-end" style="width: 8.5rem;">EDIT</th>
+                  }
               </tr>
             </thead>
             <tbody>
               @if (group.matches.length === 0) {
                 <tr>
-                  <td colspan="5" class="text-center text-secondary py-3">
+                  <td [attr.colspan]="readOnly() ? 4 : 5" class="text-center text-secondary py-3">
                     Round {{ group.roundNumber }} pairings will appear once generated.
                   </td>
                 </tr>
@@ -42,6 +44,7 @@
                   <tr
                     app-swiss-row
                     [match]="match"
+                    [readOnly]="readOnly()"
                     (saveMatch)="saveMatch.emit($event)"
                     (cancelEdit)="cancelEdit.emit($event)"
                   ></tr>

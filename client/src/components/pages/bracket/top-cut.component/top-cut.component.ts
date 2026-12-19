@@ -66,6 +66,7 @@ export class TopCutComponent {
   readonly standings = input<TournamentStanding[]>([]);
   readonly topCutSize = input<number>(0);
   readonly includeThirdPlaceMatch = input<boolean>(false);
+  readonly readOnly = input<boolean>(false);
 
   readonly matchResult = output<TopCutMatchResult>();
   readonly championChange = output<BracketPlayer | null>();

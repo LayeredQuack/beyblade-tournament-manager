@@ -53,7 +53,7 @@ public sealed class TournamentQueryService
       GetPastTournamentsRequestPayload? request,
       CancellationToken cancellationToken = default)
   {
-    var limit = Math.Clamp(request?.Limit ?? 20, 1, 100);
+    var limit = Math.Clamp(request?.Limit ?? 100, 1, 100);
     var offset = Math.Max(request?.Offset ?? 0, 0);
     await using var connection = await _db.OpenConnectionAsync(cancellationToken);
 
@@ -65,10 +65,38 @@ public sealed class TournamentQueryService
       totalCount = Convert.ToInt32(await countCommand.ExecuteScalarAsync(cancellationToken));
     }
 
-    const string sql = """
+    var sql = $"""
         SELECT t.id, t.name, t.status, t.swiss_rounds_total, t.current_round,
                t.top_cut_size, COUNT(te.id) AS player_count, t.created_at,
-               t.completed_at, t.include_third_place_match
+               t.completed_at, t.include_third_place_match,
+               COALESCE(
+                   (
+                       SELECT champion.display_name
+                       FROM matches final_match
+                       JOIN tournament_entries champion_entry
+                         ON champion_entry.id = final_match.winner_entry_id
+                       JOIN players champion ON champion.id = champion_entry.player_id
+                       WHERE final_match.tournament_id = t.id
+                         AND final_match.stage = 'TopCut'
+                         AND final_match.is_completed = 1
+                         AND final_match.round_number = (
+                             SELECT MAX(last_round.round_number)
+                             FROM matches last_round
+                             WHERE last_round.tournament_id = t.id
+                               AND last_round.stage = 'TopCut'
+                         )
+                       ORDER BY final_match.bracket_slot
+                       LIMIT 1
+                   ),
+                   (
+                       SELECT standings_player.display_name
+                       FROM tournament_entries standings_entry
+                       JOIN players standings_player ON standings_player.id = standings_entry.player_id
+                       WHERE standings_entry.tournament_id = t.id
+                       ORDER BY {TournamentStandingsOrder.Sql}
+                       LIMIT 1
+                   )
+               ) AS champion_name
         FROM tournaments t
         LEFT JOIN tournament_entries te ON te.tournament_id = t.id
         WHERE t.status = @completedStatus
@@ -96,7 +124,8 @@ public sealed class TournamentQueryService
             PlayerCount: reader.GetInt32(6),
             CreatedAt: ParseTimestamp(reader.GetString(7)),
             CompletedAt: reader.IsDBNull(8) ? null : ParseTimestamp(reader.GetString(8)),
-            IncludeThirdPlaceMatch: reader.GetInt32(9) != 0));
+            IncludeThirdPlaceMatch: reader.GetInt32(9) != 0,
+            ChampionName: reader.IsDBNull(10) ? null : reader.GetString(10)));
       }
     }
 

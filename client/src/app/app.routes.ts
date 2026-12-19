@@ -17,10 +17,12 @@ export const routes: Routes = [
     loadComponent: () =>
       import('../components/pages/manage-players/manage-players.component').then((m) => m.ManagePlayersComponent)
   },
-  // {
-  //   path: 'history',
-  //   loadComponent: () =>
-  //     import('./pages/tournament-history-page.component').then((m) => m.TournamentHistoryPageComponent)
-  // },
+  {
+    path: 'history',
+    loadComponent: () =>
+      import('../components/pages/tournament-history/tournament-history-page.component').then(
+        (m) => m.TournamentHistoryPageComponent
+      )
+  },
   { path: '**', redirectTo: 'bracket' }
 ];

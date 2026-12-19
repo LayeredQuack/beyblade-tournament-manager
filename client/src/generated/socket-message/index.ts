@@ -249,6 +249,7 @@ export interface TournamentSummary {
   createdAt: string;
   completedAt: string | null;
   includeThirdPlaceMatch: boolean;
+  championName: string | null;
 }
 
 export interface TournamentPlayer {

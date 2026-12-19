@@ -1,0 +1,41 @@
+@import "../../../styles/tokens";
+
+:host {
+  display: block;
+  min-width: 0;
+}
+
+.history-page {
+  color: @arena-text;
+}
+
+.history-table-wrap {
+  border: 1px solid @arena-border;
+  border-radius: 0.5rem;
+}
+
+.history-row {
+  cursor: pointer;
+  transition: background-color 0.12s ease;
+
+  &:focus-visible {
+    outline: 2px solid @arena-accent;
+    outline-offset: -2px;
+  }
+}
+
+.champion-name {
+  color: #f5c451;
+  font-weight: 600;
+}
+
+.history-empty {
+  border: 1px dashed @arena-border;
+  border-radius: 0.75rem;
+  background: fade(#ffffff, 2%);
+}
+
+.historic-detail {
+  border-top: 1px solid @arena-border;
+  padding-top: 1.5rem;
+}

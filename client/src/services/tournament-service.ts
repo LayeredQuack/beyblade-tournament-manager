@@ -88,6 +88,8 @@ export class TournamentService {
   readonly nextMatch = signal<NextMatchLoadedResponsePayload | null>(null);
   readonly selectedTournamentId = signal<number | null>(null);
   readonly currentTournament = signal<TournamentSnapshot | null>(null);
+  readonly historicalTournament = signal<TournamentSnapshot | null>(null);
+  readonly selectedHistoricalTournamentId = signal<number | null>(null);
   readonly connectionStatus = signal<ConnectionStatus>('disconnected');
 
   readonly tournamentCreated$ = this.createdSubject.asObservable();
@@ -103,6 +105,10 @@ export class TournamentService {
           const selectedId = this.selectedTournamentId();
           if (selectedId !== null) {
             this.requestTournamentDetail(selectedId);
+          }
+          const historicalId = this.selectedHistoricalTournamentId();
+          if (historicalId !== null) {
+            this.requestTournamentDetail(historicalId);
           }
         }
       });
@@ -123,7 +129,7 @@ export class TournamentService {
     );
   }
 
-  requestPastTournaments(limit = 20, offset = 0): void {
+  requestPastTournaments(limit = 100, offset = 0): void {
     const payload: GetPastTournamentsRequestPayload = {
       limit: Math.max(1, Math.min(100, Math.trunc(limit))),
       offset: Math.max(0, Math.trunc(offset)),
@@ -149,6 +155,16 @@ export class TournamentService {
     };
 
     this.sendEnvelope(SocketMessageTypes.getTournament, payload);
+  }
+
+  selectHistoricalTournament(id: number | null): void {
+    this.selectedHistoricalTournamentId.set(id);
+    if (id !== null && id > 0) {
+      this.historicalTournament.set(null);
+      this.requestTournamentDetail(id);
+    } else {
+      this.historicalTournament.set(null);
+    }
   }
 
   selectTournament(id: number | null): void {
@@ -343,6 +359,9 @@ export class TournamentService {
     if (this.selectedTournamentId() === tournament.id) {
       this.currentTournament.set(snapshot);
     }
+    if (this.selectedHistoricalTournamentId() === tournament.id) {
+      this.historicalTournament.set(snapshot);
+    }
   }
 
   private handleSocketMessage(raw: string): void {
@@ -415,6 +434,7 @@ export class TournamentService {
             createdAt: new Date().toISOString(),
             completedAt: null,
             includeThirdPlaceMatch: false,
+            championName: null,
           };
 
           this.activeTournaments.update((list) => [

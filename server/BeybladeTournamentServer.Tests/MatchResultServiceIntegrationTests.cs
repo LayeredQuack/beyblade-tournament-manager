@@ -56,6 +56,73 @@ public sealed class MatchResultServiceIntegrationTests
     Assert.Equal((1, 3, 0, 0, 1, 1, 0), persisted);
   }
 
+
+  [Fact]
+  public async Task CorrectingFinalKnockoutMatch_UpdatesEliminationForBothPlayers()
+  {
+    await using var fixture = await TournamentFixture.CreateAsync(playerCount: 2, swissRounds: 1, topCutSize: 2);
+    var swissMatch = (await fixture.GetMatchesAsync(MatchStageValues.Swiss, roundNumber: 1)).Single();
+    await fixture.MatchResults.RecordMatchResultAsync(new RecordMatchResultRequestPayload(
+        fixture.TournamentId, swissMatch.MatchId, Player1Points: 3, Player2Points: 1,
+        Player1ThreePointFinishes: 1, Player2OnePointFinishes: 1));
+
+    var final = (await fixture.GetMatchesAsync(MatchStageValues.TopCut, roundNumber: 1)).Single();
+    await fixture.MatchResults.RecordMatchResultAsync(new RecordMatchResultRequestPayload(
+        fixture.TournamentId, final.MatchId, Player1Points: 3, Player2Points: 2,
+        Player1ThreePointFinishes: 1, Player2TwoPointFinishes: 1));
+
+    Assert.True(await fixture.IsEntryEliminatedAsync(final.Player2EntryId));
+    Assert.False(await fixture.IsEntryEliminatedAsync(final.Player1EntryId));
+
+    await fixture.MatchResults.RecordMatchResultAsync(new RecordMatchResultRequestPayload(
+        fixture.TournamentId, final.MatchId, Player1Points: 2, Player2Points: 3,
+        Player1TwoPointFinishes: 1, Player2ThreePointFinishes: 1));
+
+    Assert.True(await fixture.IsEntryEliminatedAsync(final.Player1EntryId));
+    Assert.False(await fixture.IsEntryEliminatedAsync(final.Player2EntryId));
+  }
+
+  [Fact]
+  public async Task CorrectingKnockoutMatch_AfterNextRoundGenerated_IsRejectedWithoutChanges()
+  {
+    await using var fixture = await TournamentFixture.CreateAsync(playerCount: 4, swissRounds: 1, topCutSize: 4);
+    var swissMatches = await fixture.GetMatchesAsync(MatchStageValues.Swiss, roundNumber: 1);
+    Assert.Equal(2, swissMatches.Count);
+
+    foreach (var match in swissMatches)
+    {
+      await fixture.MatchResults.RecordMatchResultAsync(new RecordMatchResultRequestPayload(
+          fixture.TournamentId, match.MatchId, Player1Points: 3, Player2Points: 1,
+          Player1ThreePointFinishes: 1, Player2OnePointFinishes: 1));
+    }
+
+    var semifinals = await fixture.GetMatchesAsync(MatchStageValues.TopCut, roundNumber: 1);
+    Assert.Equal(2, semifinals.Count);
+    foreach (var match in semifinals)
+    {
+      await fixture.MatchResults.RecordMatchResultAsync(new RecordMatchResultRequestPayload(
+          fixture.TournamentId, match.MatchId, Player1Points: 3, Player2Points: 2,
+          Player1ThreePointFinishes: 1, Player2TwoPointFinishes: 1));
+    }
+
+    Assert.Single(await fixture.GetMatchesAsync(MatchStageValues.TopCut, roundNumber: 2));
+
+    var target = semifinals[0];
+    var resultBefore = await fixture.GetMatchResultAsync(target.MatchId);
+    var player1StatsBefore = await fixture.GetEntryStatsAsync(target.Player1EntryId);
+    var player2StatsBefore = await fixture.GetEntryStatsAsync(target.Player2EntryId);
+
+    var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        fixture.MatchResults.RecordMatchResultAsync(new RecordMatchResultRequestPayload(
+            fixture.TournamentId, target.MatchId, Player1Points: 1, Player2Points: 3,
+            Player1OnePointFinishes: 1, Player2ThreePointFinishes: 1)));
+
+    Assert.Contains("later bracket round has already been generated", exception.Message);
+    Assert.Equal(resultBefore, await fixture.GetMatchResultAsync(target.MatchId));
+    Assert.Equal(player1StatsBefore, await fixture.GetEntryStatsAsync(target.Player1EntryId));
+    Assert.Equal(player2StatsBefore, await fixture.GetEntryStatsAsync(target.Player2EntryId));
+  }
+
   [Fact]
   public async Task QueryService_ReturnsNextMatchAndPagedPastTournamentResults()
   {
@@ -149,7 +216,10 @@ public sealed class MatchResultServiceIntegrationTests
       Query = query;
     }
 
-    public static async Task<TournamentFixture> CreateAsync()
+    public static async Task<TournamentFixture> CreateAsync(
+        int playerCount = 2,
+        int swissRounds = 2,
+        int topCutSize = 2)
     {
       var directory = Path.Combine(Path.GetTempPath(), "beyblade-tests-" + Guid.NewGuid().ToString("N"));
       Directory.CreateDirectory(directory);
@@ -183,15 +253,14 @@ public sealed class MatchResultServiceIntegrationTests
           new TournamentFormatPlanner(),
           swiss,
           bracket);
+      var players = Enumerable.Range(1, playerCount)
+          .Select(index => new TournamentSetupPlayer($"player_{index}", $"Player {index}"))
+          .ToArray();
       var created = await lifecycle.CreateTournamentAsync(new StartTournamentRequestPayload(
           Name: "Integration Test",
-          SwissRoundsTotal: 2,
-          TopCutSize: 2,
-          Players:
-          [
-            new TournamentSetupPlayer("player_one", "Player One"),
-            new TournamentSetupPlayer("player_two", "Player Two")
-          ]));
+          SwissRoundsTotal: swissRounds,
+          TopCutSize: topCutSize,
+          Players: players));
       var matchResults = new MatchResultService(
           db,
           query,
@@ -202,6 +271,44 @@ public sealed class MatchResultServiceIntegrationTests
     }
 
     public Task<SqliteConnection> OpenConnectionAsync() => _db.OpenConnectionAsync();
+
+    public async Task<List<OpeningMatch>> GetMatchesAsync(string stage, int roundNumber)
+    {
+      var matches = new List<OpeningMatch>();
+      await using var connection = await _db.OpenConnectionAsync();
+      await using var command = new SqliteCommand(
+          """
+          SELECT m.id, m.player1_entry_id, m.player2_entry_id, p1.player_id, p2.player_id
+          FROM matches m
+          JOIN tournament_entries p1 ON p1.id = m.player1_entry_id
+          JOIN tournament_entries p2 ON p2.id = m.player2_entry_id
+          WHERE m.tournament_id = @tournamentId
+            AND m.stage = @stage
+            AND m.round_number = @roundNumber
+          ORDER BY m.bracket_slot;
+          """, connection);
+      command.Parameters.AddWithValue("@tournamentId", TournamentId);
+      command.Parameters.AddWithValue("@stage", stage);
+      command.Parameters.AddWithValue("@roundNumber", roundNumber);
+      await using var reader = await command.ExecuteReaderAsync();
+      while (await reader.ReadAsync())
+      {
+        matches.Add(new OpeningMatch(
+            reader.GetInt64(0), reader.GetInt64(1), reader.GetInt64(2),
+            reader.GetInt64(3), reader.GetInt64(4)));
+      }
+
+      return matches;
+    }
+
+    public async Task<bool> IsEntryEliminatedAsync(long entryId)
+    {
+      await using var connection = await _db.OpenConnectionAsync();
+      await using var command = new SqliteCommand(
+          "SELECT is_eliminated FROM tournament_entries WHERE id = @id;", connection);
+      command.Parameters.AddWithValue("@id", entryId);
+      return Convert.ToInt32(await command.ExecuteScalarAsync()) != 0;
+    }
 
     public async Task<OpeningMatch> GetOpeningMatchAsync()
     {

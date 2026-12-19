@@ -1,0 +1,131 @@
+<section class="history-page" data-bs-theme="dark">
+  <header class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4">
+    <div>
+      <h2 class="h4 fw-bold text-light mb-1">Tournament History</h2>
+      <p class="text-secondary small mb-0">Completed tournaments and their final results.</p>
+    </div>
+    <span class="badge text-bg-secondary px-3 py-2">{{ history()?.totalCount ?? 0 }} completed tournaments</span>
+  </header>
+
+  @if (history() === null) {
+  <div class="history-empty text-center py-5">
+    <div class="spinner-border spinner-border-sm text-info mb-3" role="status" aria-label="Loading tournaments"></div>
+    <p class="text-secondary mb-0">Loading completed tournaments…</p>
+  </div>
+  } @else if (history()!.tournaments.length === 0) {
+  <div class="history-empty text-center py-5">
+    <h3 class="h6 text-light">No completed tournaments yet</h3>
+    <p class="text-secondary mb-0">Completed tournaments will appear here.</p>
+  </div>
+  } @else {
+  <div class="table-responsive history-table-wrap">
+    <table class="table table-dark table-striped table-hover table-bordered align-middle mb-0">
+      <thead>
+        <tr>
+          <th scope="col">Completed</th>
+          <th scope="col">Tournament</th>
+          <th scope="col">Champion</th>
+          <th scope="col" class="text-center">Players</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (item of history()!.tournaments; track item.id) {
+        <tr class="history-row" [class.table-active]="selectedTournamentId() === item.id"
+          tabindex="0" role="button" (click)="selectTournament(item)"
+          (keydown.enter)="selectTournament(item)" (keydown.space)="selectTournament(item); $event.preventDefault()"
+          [attr.aria-label]="'View ' + item.name + ' tournament history'">
+          <td class="text-nowrap">{{ item.completedAt ? (item.completedAt | date:'medium') : (item.createdAt | date:'medium') }}</td>
+          <td class="fw-semibold">{{ item.name }}</td>
+          <td>
+            @if (item.championName) {
+            <span class="champion-name">{{ item.championName }}</span>
+            } @else {
+            <span class="text-secondary">—</span>
+            }
+          </td>
+          <td class="text-center">{{ item.playerCount }}</td>
+        </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+  <p class="text-secondary small mt-2 mb-0">Showing {{ history()!.tournaments.length }} of {{ history()!.totalCount }} completed tournaments.</p>
+  }
+
+  @if (selectedTournament(); as archived) {
+  <section class="historic-detail mt-4">
+    <div class="d-flex flex-wrap align-items-start justify-content-between gap-3 mb-3">
+      <div>
+        <div class="d-flex align-items-center flex-wrap gap-2 mb-1">
+          <h3 class="h5 fw-bold text-light mb-0">{{ archived.tournament.name }}</h3>
+          <span class="badge text-bg-success">Completed</span>
+          <span class="badge text-bg-secondary">Read only</span>
+        </div>
+        <p class="text-secondary small mb-0">
+          Completed {{ archived.tournament.completedAt ? (archived.tournament.completedAt | date:'medium') : 'date unavailable' }}
+          · {{ archived.players.length }} bladers
+          · Champion: <strong class="text-warning">{{ champion(archived) }}</strong>
+        </p>
+      </div>
+      <button type="button" class="btn btn-outline-light btn-sm" (click)="clearSelection()">Close tournament</button>
+    </div>
+
+    <div class="row g-4">
+      <div class="col-xxl-4">
+        <section class="card bg-dark text-light border-secondary">
+          <div class="card-header border-secondary d-flex align-items-center justify-content-between">
+            <span class="fw-semibold">Final Standings</span>
+            <span class="badge text-bg-secondary">{{ rankedStandings().length }} Bladers</span>
+          </div>
+          <div class="card-body p-0">
+            <div class="table-responsive">
+              <table class="table table-dark table-striped table-hover table-bordered align-middle mb-0">
+                <thead>
+                  <tr><th scope="col">#</th><th scope="col">Blader</th><th scope="col" class="text-center">W-L</th><th scope="col" class="text-center">Pts</th><th scope="col" class="text-center">Status</th></tr>
+                </thead>
+                <tbody>
+                  @for (entry of rankedStandings(); track entry.player.entryId; let idx = $index) {
+                  <tr [class.opacity-50]="entry.player.isEliminated || entry.player.isDropped">
+                    <td class="fw-semibold">{{ idx + 1 }}</td>
+                    <td><div class="fw-medium">{{ entry.player.displayName }}</div><div class="small text-secondary">{{ entry.player.username }}</div></td>
+                    <td class="text-center">{{ entry.wins }}-{{ entry.losses }}</td>
+                    <td class="text-center">{{ entry.pointsGiven }}</td>
+                    <td class="text-center">
+                      @if (entry.player.isDropped) { <span class="badge text-bg-secondary">Dropped</span> }
+                      @else if (entry.player.isEliminated) { <span class="badge text-bg-danger">Eliminated</span> }
+                      @else { <span class="badge text-bg-success">Champion / Active</span> }
+                    </td>
+                  </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <div class="col-xxl-8">
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+          <span class="small text-secondary">Viewing: <strong class="text-light">{{ activeStageView() === 'top-cut' ? 'Top Cut' : 'Swiss Rounds' }}</strong></span>
+          <div class="btn-group btn-group-sm" role="group" aria-label="Historic tournament stage">
+            @if (hasSwissMatches()) {
+            <button type="button" class="btn btn-outline-light" [class.active]="activeStageView() === 'swiss'" (click)="setStageView('swiss')">Swiss Rounds</button>
+            }
+            @if (hasTopCutMatches()) {
+            <button type="button" class="btn btn-outline-light" [class.active]="activeStageView() === 'top-cut'" (click)="setStageView('top-cut')">Top Cut</button>
+            }
+          </div>
+        </div>
+        @if (activeStageView() === 'top-cut' && hasTopCutMatches()) {
+        <app-top-cut [matches]="archived.matches" [standings]="rankedStandings()" [topCutSize]="archived.tournament.topCutSize"
+          [includeThirdPlaceMatch]="archived.tournament.includeThirdPlaceMatch" [readOnly]="true" />
+        } @else if (hasSwissMatches()) {
+        <app-swiss-display [matches]="archived.matches" [swissRoundsTotal]="archived.tournament.swissRoundsTotal" [readOnly]="true" />
+        } @else {
+        <div class="alert alert-secondary mb-0">No bracket matches are available for this tournament.</div>
+        }
+      </div>
+    </div>
+  </section>
+  }
+</section>

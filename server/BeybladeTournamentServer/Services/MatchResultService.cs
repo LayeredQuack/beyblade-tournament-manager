@@ -86,6 +86,7 @@ public sealed class MatchResultService
       long player1EntryId;
       long? player2EntryId;
       string stage;
+      int roundNumber;
       bool wasCompleted;
       long? oldWinnerEntryId;
       int oldP1Points;
@@ -103,6 +104,7 @@ public sealed class MatchResultService
                     player1_entry_id,
                     player2_entry_id,
                     stage,
+                    round_number,
                     is_completed,
                     winner_entry_id,
                     COALESCE(player1_points, 0),
@@ -133,16 +135,17 @@ public sealed class MatchResultService
         player1EntryId = reader.GetInt64(0);
         player2EntryId = reader.IsDBNull(1) ? (long?)null : reader.GetInt64(1);
         stage = reader.GetString(2);
-        wasCompleted = reader.GetInt32(3) != 0;
-        oldWinnerEntryId = reader.IsDBNull(4) ? (long?)null : reader.GetInt64(4);
-        oldP1Points = reader.GetInt32(5);
-        oldP2Points = reader.GetInt32(6);
-        oldP1Three = reader.GetInt32(7);
-        oldP1Two = reader.GetInt32(8);
-        oldP1One = reader.GetInt32(9);
-        oldP2Three = reader.GetInt32(10);
-        oldP2Two = reader.GetInt32(11);
-        oldP2One = reader.GetInt32(12);
+        roundNumber = reader.GetInt32(3);
+        wasCompleted = reader.GetInt32(4) != 0;
+        oldWinnerEntryId = reader.IsDBNull(5) ? (long?)null : reader.GetInt64(5);
+        oldP1Points = reader.GetInt32(6);
+        oldP2Points = reader.GetInt32(7);
+        oldP1Three = reader.GetInt32(8);
+        oldP1Two = reader.GetInt32(9);
+        oldP1One = reader.GetInt32(10);
+        oldP2Three = reader.GetInt32(11);
+        oldP2Two = reader.GetInt32(12);
+        oldP2One = reader.GetInt32(13);
       }
 
       if (!player2EntryId.HasValue)
@@ -151,6 +154,25 @@ public sealed class MatchResultService
       }
 
       var p2Id = player2EntryId.Value;
+      var isKnockout = !string.Equals(stage, MatchStageValues.Swiss, StringComparison.OrdinalIgnoreCase);
+
+      // Knockout matches are correction-safe only until a later bracket round has been
+      // generated. Once downstream matches exist, their participants and results depend
+      // on this winner; changing the source result would leave the bracket inconsistent.
+      if (wasCompleted && isKnockout && await HasDownstreamKnockoutMatchesAsync(
+              connection, tx, request.TournamentId, stage, roundNumber, cancellationToken))
+      {
+        throw new InvalidOperationException(
+            "This knockout result cannot be corrected because a later bracket round has already been generated. " +
+            "A downstream-bracket reset workflow is required before changing this result.");
+      }
+
+      if (wasCompleted && isKnockout && await HasDroppedParticipantAsync(
+              connection, tx, request.TournamentId, player1EntryId, p2Id, cancellationToken))
+      {
+        throw new InvalidOperationException(
+            "This knockout result cannot be corrected because one of its participants has since dropped from the tournament.");
+      }
 
       long p1PlayerId;
       long p2PlayerId;
@@ -225,8 +247,6 @@ public sealed class MatchResultService
         await updateMatchCmd.ExecuteNonQueryAsync(cancellationToken);
       }
 
-      var isKnockout = !string.Equals(stage, MatchStageValues.Swiss, StringComparison.OrdinalIgnoreCase);
-
       var currentP1 = new MatchSideResult(
           request.Player1Points,
           new MatchFinishCounts(
@@ -271,6 +291,12 @@ public sealed class MatchResultService
           connection, tx, player1EntryId, request.TournamentId, p1Delta, cancellationToken);
       await ApplyEntryStatsDeltaAsync(
           connection, tx, p2Id, request.TournamentId, p2Delta, cancellationToken);
+
+      if (string.Equals(stage, MatchStageValues.TopCut, StringComparison.OrdinalIgnoreCase))
+      {
+        await SynchronizeKnockoutEliminationAsync(
+            connection, tx, request.TournamentId, player1EntryId, p2Id, winnerEntryId, cancellationToken);
+      }
 
       await using (var ensureLifetimeRowsCmd = new SqliteCommand(
           """
@@ -374,6 +400,94 @@ public sealed class MatchResultService
     cmd.Parameters.AddWithValue("@oneLost", delta.FinishesLost.One);
     cmd.Parameters.AddWithValue("@playerId", playerId);
     await cmd.ExecuteNonQueryAsync(cancellationToken);
+  }
+
+  private static async Task<bool> HasDownstreamKnockoutMatchesAsync(
+      SqliteConnection connection,
+      SqliteTransaction tx,
+      long tournamentId,
+      string stage,
+      int roundNumber,
+      CancellationToken cancellationToken)
+  {
+    // A third-place match is a sibling of the final, not a downstream round. For a
+    // TopCut match, only later TopCut rounds depend on its winner.
+    if (!string.Equals(stage, MatchStageValues.TopCut, StringComparison.OrdinalIgnoreCase))
+    {
+      return false;
+    }
+
+    await using var command = new SqliteCommand(
+        """
+        SELECT EXISTS (
+            SELECT 1
+            FROM matches
+            WHERE tournament_id = @tournamentId
+              AND stage = @topCutStage
+              AND round_number > @roundNumber
+        );
+        """,
+        connection,
+        tx);
+    command.Parameters.AddWithValue("@tournamentId", tournamentId);
+    command.Parameters.AddWithValue("@topCutStage", MatchStageValues.TopCut);
+    command.Parameters.AddWithValue("@roundNumber", roundNumber);
+    return Convert.ToInt32(await command.ExecuteScalarAsync(cancellationToken)) != 0;
+  }
+
+  private static async Task<bool> HasDroppedParticipantAsync(
+      SqliteConnection connection,
+      SqliteTransaction tx,
+      long tournamentId,
+      long player1EntryId,
+      long player2EntryId,
+      CancellationToken cancellationToken)
+  {
+    await using var command = new SqliteCommand(
+        """
+        SELECT EXISTS (
+            SELECT 1
+            FROM tournament_entries
+            WHERE tournament_id = @tournamentId
+              AND id IN (@player1EntryId, @player2EntryId)
+              AND is_dropped = 1
+        );
+        """,
+        connection,
+        tx);
+    command.Parameters.AddWithValue("@tournamentId", tournamentId);
+    command.Parameters.AddWithValue("@player1EntryId", player1EntryId);
+    command.Parameters.AddWithValue("@player2EntryId", player2EntryId);
+    return Convert.ToInt32(await command.ExecuteScalarAsync(cancellationToken)) != 0;
+  }
+
+  private static async Task SynchronizeKnockoutEliminationAsync(
+      SqliteConnection connection,
+      SqliteTransaction tx,
+      long tournamentId,
+      long player1EntryId,
+      long player2EntryId,
+      long winnerEntryId,
+      CancellationToken cancellationToken)
+  {
+    await using var command = new SqliteCommand(
+        """
+        UPDATE tournament_entries
+        SET is_eliminated = CASE
+            WHEN is_dropped = 1 THEN 1
+            WHEN id = @winnerEntryId THEN 0
+            ELSE 1
+        END
+        WHERE tournament_id = @tournamentId
+          AND id IN (@player1EntryId, @player2EntryId);
+        """,
+        connection,
+        tx);
+    command.Parameters.AddWithValue("@winnerEntryId", winnerEntryId);
+    command.Parameters.AddWithValue("@tournamentId", tournamentId);
+    command.Parameters.AddWithValue("@player1EntryId", player1EntryId);
+    command.Parameters.AddWithValue("@player2EntryId", player2EntryId);
+    await command.ExecuteNonQueryAsync(cancellationToken);
   }
 
   private static void AddStatisticsDeltaParameters(

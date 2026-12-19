@@ -3,7 +3,7 @@
   [class.text-info]="match().winnerEntryId === player1EntryId()">
   <div class="d-flex flex-wrap align-items-center gap-1">
     <span>{{ player1Name() }}</span>
-    @if (isEditing()) {
+    @if (isEditing() && !readOnly()) {
     <app-point-buttons class="ms-1" ariaLabel="Blader 1 finish actions" resetTitle="Reset Blader 1 finishes & score"
       (addPoints)="addFinish(1, $event)" (resetPoints)="resetPlayerFinishes(1)" />
     }
@@ -16,7 +16,7 @@
   [class.text-secondary]="player2EntryId() === null">
   <div class="d-flex flex-wrap align-items-center gap-1">
     <span>{{ player2Name() }}</span>
-    @if (isEditing() && player2EntryId() !== null) {
+    @if (isEditing() && !readOnly() && player2EntryId() !== null) {
     <app-point-buttons class="ms-1" ariaLabel="Blader 2 finish actions" resetTitle="Reset Blader 2 finishes & score"
       (addPoints)="addFinish(2, $event)" (resetPoints)="resetPlayerFinishes(2)" />
     }
@@ -27,7 +27,7 @@
 <td>
   @if (isBye()) {
   <span class="badge text-bg-warning text-dark">BYE</span>
-  } @else if (isEditing()) {
+  } @else if (isEditing() && !readOnly()) {
   <div class="d-flex align-items-center gap-1">
     <input type="number" min="0" class="form-control form-control-sm arena-input text-center" style="width: 4.5rem;"
       aria-label="Blader 1 score" [ngModel]="draftP1Points()" (ngModelChange)="draftP1Points.set(+$event)" />
@@ -45,7 +45,7 @@
 <td>
   @if (isBye()) {
   <span class="badge text-bg-success">{{ winnerLabel() }}</span>
-  } @else if (isEditing()) {
+  } @else if (isEditing() && !readOnly()) {
   <select class="form-select form-select-sm arena-input" aria-label="Match winner"
     [ngModel]="draftWinnerEntryId() ?? ''" (ngModelChange)="draftWinnerEntryId.set($event === '' ? null : +$event)">
     <option value="">-- Select Winner --</option>
@@ -64,10 +64,11 @@
 </td>
 
 <!-- EDIT -->
+@if (!readOnly()) {
 <td class="text-end">
   @if (isBye()) {
   <span class="text-secondary small">auto</span>
-  } @else if (isEditing()) {
+  } @else if (isEditing() && !readOnly()) {
   <div class="d-inline-flex gap-1">
     <button type="button" class="btn btn-success btn-sm fw-semibold" (click)="onSave()">
       SAVE
@@ -83,3 +84,4 @@
   </button>
   }
 </td>
+}

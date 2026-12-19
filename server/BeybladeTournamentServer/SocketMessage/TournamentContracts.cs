@@ -16,7 +16,8 @@ public sealed record TournamentSummary(
     int PlayerCount,
     DateTimeOffset CreatedAt,
     DateTimeOffset? CompletedAt,
-    bool IncludeThirdPlaceMatch = false);
+    bool IncludeThirdPlaceMatch = false,
+    string? ChampionName = null);
 
 /// <summary>
 /// A player registered in one specific tournament.

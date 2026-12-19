@@ -27,6 +27,7 @@ export interface SwissMatchSaveEvent {
 })
 export class SwissRowComponent {
   readonly match = input.required<TournamentMatch>();
+  readonly readOnly = input<boolean>(false);
   readonly saveMatch = output<SwissMatchSaveEvent>();
   readonly cancelEdit = output<number>();
 
@@ -79,7 +80,7 @@ export class SwissRowComponent {
     return 'Draw';
   });
 
-  protected readonly canEdit = computed(() => !this.isBye());
+  protected readonly canEdit = computed(() => !this.readOnly() && !this.isBye());
 
   constructor() {
     effect(() => {

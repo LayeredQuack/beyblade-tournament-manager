@@ -106,7 +106,9 @@
           <th scope="col">Blader B</th>
           <th scope="col" class="text-center">Score</th>
           <th scope="col">Status</th>
+          @if (!readOnly()) {
           <th scope="col" class="text-end">Action</th>
+          }
         </tr>
       </thead>
       <tbody>
@@ -137,9 +139,11 @@
             <span class="badge text-bg-info text-dark">Ready</span>
             }
           </td>
+          @if (!readOnly()) {
           <td class="text-end text-nowrap">
             <ng-container *ngTemplateOutlet="matchActions; context: { match: row.match }" />
           </td>
+          }
         </tr>
         }
       </tbody>
@@ -181,7 +185,7 @@
     </div>
     }
 
-    @if (match.slotA.player && match.slotB.player) {
+    @if (!readOnly() && match.slotA.player && match.slotB.player) {
     <div class="card-footer py-1 px-2 d-flex justify-content-end gap-1">
       <ng-container *ngTemplateOutlet="matchActions; context: { match }" />
     </div>
@@ -194,6 +198,7 @@
     [class.winner]="slot.isWinner || selectedSide(match) === side" [class.loser]="slot.isLoser"
     [class.bye-slot]="slot.isBye">
     <div class="d-flex align-items-center gap-2">
+      @if (!readOnly()) {
       <button type="button"
         class="btn btn-link p-0 text-start text-decoration-none d-flex align-items-center gap-2 flex-grow-1 min-w-0 slot-select-btn"
         [disabled]="match.locked || isPending(match) || !match.slotA.player || !match.slotB.player || slot.isBye"
@@ -213,13 +218,26 @@
           </div>
         </div>
       </button>
+      } @else {
+      <div class="d-flex align-items-center gap-2 flex-grow-1 min-w-0">
+        <ng-container *ngTemplateOutlet="avatar; context: { player: slot.player, size: 30 }" />
+        @if (slot.player) {
+        <span class="badge text-bg-dark border seed-badge">{{ slot.player.seed }}</span>
+        <span class="text-truncate fw-medium slot-player-name">{{ slot.player.displayName }}</span>
+        } @else if (slot.isBye) {
+        <span class="top-cut-muted fst-italic">BYE</span>
+        } @else {
+        <span class="top-cut-muted">TBD</span>
+        }
+      </div>
+      }
 
       <div class="score-wrap">
         <ng-container *ngTemplateOutlet="scoreInput; context: { match, side: side === 'A' ? 'a' : 'b' }" />
       </div>
     </div>
 
-    @if (!match.locked && match.slotA.player && match.slotB.player && slot.player && !slot.isBye) {
+    @if (!readOnly() && !match.locked && match.slotA.player && match.slotB.player && slot.player && !slot.isBye) {
     <div class="d-flex align-items-center justify-content-end">
       <app-point-buttons [ariaLabel]="slot.player.displayName + ' finish points'" [stopPropagation]="true"
         resetTitle="Reset score" (addPoints)="addFinishPoints(match, side, $event)"
@@ -235,6 +253,7 @@
       <ng-container *ngTemplateOutlet="avatar; context: { player: slot.player, size: 28 }" />
       @if (slot.player) {
       <span class="badge text-bg-dark border seed-badge">{{ slot.player.seed }}</span>
+      @if (!readOnly()) {
       <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none text-light"
         [class.fw-bold]="slot.isWinner || selectedSide(match) === side"
         [class.text-info]="slot.isWinner || selectedSide(match) === side"
@@ -242,6 +261,10 @@
         [ngbTooltip]="match.locked ? '' : 'Advance this blader'">
         {{ slot.player.displayName }}
       </button>
+      } @else {
+      <span [class.fw-bold]="slot.isWinner || selectedSide(match) === side"
+        [class.text-info]="slot.isWinner || selectedSide(match) === side">{{ slot.player.displayName }}</span>
+      }
       } @else if (slot.isBye) {
       <span class="top-cut-muted fst-italic">BYE</span>
       } @else {
@@ -249,7 +272,7 @@
       }
     </div>
 
-    @if (!match.locked && match.slotA.player && match.slotB.player && slot.player && !slot.isBye) {
+    @if (!readOnly() && !match.locked && match.slotA.player && match.slotB.player && slot.player && !slot.isBye) {
     <app-point-buttons [ariaLabel]="slot.player.displayName + ' finish actions'" resetTitle="Reset score"
       [disabled]="match.backendMatchId === null || isPending(match)" (addPoints)="addFinishPoints(match, side, $event)"
       (resetPoints)="resetDraftScores(match)" />
@@ -258,16 +281,20 @@
 </ng-template>
 
 <ng-template #scoreInput let-match="match" let-side="side">
+  @if (readOnly()) {
+  <span>{{ side === 'a' ? (match.slotA.score ?? 0) : (match.slotB.score ?? 0) }}</span>
+  } @else {
   <input type="number" min="0" step="1" class="form-control form-control-sm score-input"
     [class.is-invalid]="!!errorByMatch()[match.id]"
     [disabled]="match.locked || isPending(match) || match.backendMatchId === null || !match.slotA.player || !match.slotB.player || match.slotA.isBye || match.slotB.isBye"
     [value]="side === 'a' ? draftFor(match).a : draftFor(match).b"
     (input)="onScoreInput(match, side, $any($event.target).value)" (click)="$event.stopPropagation()"
     [attr.aria-label]="side === 'a' ? 'Player 1 score' : 'Player 2 score'" />
+  }
 </ng-template>
 
 <ng-template #matchActions let-match="match">
-  @if (!match.locked) {
+  @if (!readOnly() && !match.locked) {
   <button type="button" class="btn btn-sm btn-primary" [disabled]="!canConfirm(match) || isPending(match)" (click)="confirm(match)">
     {{ isPending(match) ? 'Saving…' : 'Advance' }}
   </button>

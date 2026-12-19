@@ -2,15 +2,60 @@
 
 :host {
   display: block;
+  position: relative;
+  isolation: isolate;
   min-height: 100vh;
   background-color: @arena-bg;
   color: @arena-text;
 }
 
+.arena-background-art {
+  position: fixed;
+  z-index: 0;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+
+  img {
+    position: absolute;
+    right: -4vw;
+    bottom: -5vh;
+    width: clamp(360px, 54vw, 820px);
+    max-height: 100vh;
+    object-fit: contain;
+    opacity: var(--arena-silhouette-opacity);
+    filter: grayscale(1);
+    transform: rotate(-8deg);
+  }
+}
+
 .arena-header {
-  background: linear-gradient(180deg, fade(@arena-surface, 96%) 0%, fade(@arena-bg, 96%) 100%);
+  position: sticky;
+  top: 0;
+  // Keep the header and its dropdown above routed page content.
+  z-index: 1000;
+  overflow: visible;
+  background: linear-gradient(180deg, color-mix(in srgb, @arena-surface 96%, transparent) 0%, color-mix(in srgb, @arena-bg 96%, transparent) 100%);
   border-bottom: 1px solid @arena-border;
   backdrop-filter: blur(8px);
+
+  > .container-fluid {
+    position: relative;
+    z-index: 1;
+  }
+
+  .arena-header-art {
+    position: absolute;
+    z-index: 0;
+    top: -2.7rem;
+    right: clamp(9rem, 23vw, 22rem);
+    width: 145px;
+    height: 145px;
+    object-fit: contain;
+    opacity: var(--arena-header-silhouette-opacity);
+    filter: grayscale(1);
+    pointer-events: none;
+  }
 
   .arena-brand-badge {
     display: inline-flex;
@@ -19,8 +64,8 @@
     width: 34px;
     height: 34px;
     border-radius: 8px;
-    background: fade(@arena-accent, 14%);
-    border: 1px solid fade(@arena-accent, 40%);
+    background: color-mix(in srgb, @arena-accent 14%, transparent);
+    border: 1px solid color-mix(in srgb, @arena-accent 40%, transparent);
     color: @arena-accent;
     font-weight: 800;
     letter-spacing: -0.03em;
@@ -41,7 +86,7 @@
 
       &:hover {
         color: @arena-text;
-        background-color: fade(#ffffff, 4%);
+        background-color: color-mix(in srgb, @arena-text 4%, transparent);
         border-color: transparent;
       }
 
@@ -53,6 +98,11 @@
       }
     }
   }
+}
+
+.settings-menu {
+  position: relative;
+  z-index: 1001;
 }
 
 .settings-trigger {
@@ -87,11 +137,14 @@
 @keyframes settings-spin-close { from { transform: rotate(90deg); } to { transform: rotate(0deg); } }
 
 .settings-dropdown {
-  min-width: 15rem;
+  position: absolute;
+  // The menu is attached to document.body to escape routed-page stacking contexts.
+  z-index: 2000 !important;
+  min-width: 16rem;
   color: @arena-text;
   background: @arena-surface;
   border: 1px solid @arena-border;
-  box-shadow: 0 0.75rem 2rem fade(#000, 35%);
+  box-shadow: 0 0.75rem 2rem fade(#000, 22%);
 
   .dropdown-header,
   .dropdown-item,
@@ -102,4 +155,51 @@
   .dropdown-item:disabled {
     opacity: 0.55;
   }
+}
+
+.theme-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  white-space: nowrap;
+}
+
+.theme-label {
+  color: @arena-text;
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+}
+
+.theme-button-group {
+  flex: 0 0 auto;
+
+  .btn {
+    min-width: 4.6rem;
+    font-size: 0.72rem;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+
+    &.active {
+      color: #061b25;
+      background-color: @arena-accent;
+      border-color: @arena-accent;
+    }
+  }
+}
+
+main {
+  position: relative;
+  z-index: 1;
+}
+
+@media (max-width: 575.98px) {
+  .arena-header .arena-header-art {
+    right: 5.5rem;
+    width: 100px;
+    height: 100px;
+  }
+
+  .theme-row { gap: 0.55rem; }
 }

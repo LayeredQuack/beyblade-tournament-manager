@@ -39,7 +39,7 @@ export interface PickerPlayer {
                 <span class="fw-semibold">{{ player.displayName }}</span>
                 <span class="text-secondary small">{{ player.username }}</span>
               </span>
-              <span class="player-picker-add">Add</span>
+              <span class="badge text-bg-info text-dark player-picker-add">Add</span>
             </button>
           </li>
         }
@@ -53,9 +53,9 @@ export interface PickerPlayer {
     .player-picker-list {
       max-height: 16rem;
       overflow: auto;
-      border: 1px solid rgba(148, 163, 184, 0.22);
+      border: 1px solid var(--arena-border);
       border-radius: 0.5rem;
-      background: #090d16;
+      background: var(--arena-input-bg);
     }
     .player-picker-item {
       width: 100%;
@@ -70,7 +70,7 @@ export interface PickerPlayer {
     }
     .player-picker-item:hover,
     .player-picker-item:focus-visible {
-      background: rgba(56, 189, 248, 0.1);
+      background: color-mix(in srgb, var(--arena-accent) 10%, transparent);
       outline: none;
     }
     .player-picker-copy {
@@ -84,7 +84,8 @@ export interface PickerPlayer {
       font-weight: 800;
       letter-spacing: 0.08em;
       text-transform: uppercase;
-      color: #38bdf8;
+      border: 0;
+      padding: 0.3rem 0.55rem;
     }
   `
 })

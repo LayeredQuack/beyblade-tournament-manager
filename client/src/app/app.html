@@ -1,4 +1,9 @@
+<div class="arena-background-art" aria-hidden="true">
+  <img [src]="backgroundSilhouette()" alt="" />
+</div>
+
 <header class="arena-header sticky-top">
+  <img class="arena-header-art" [src]="backgroundSilhouette()" alt="" aria-hidden="true" />
   <div class="container-fluid px-3 px-xl-4 pt-3">
     <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 pb-3">
       <a
@@ -30,7 +35,7 @@
           }
         }
 
-        <div ngbDropdown class="settings-menu" placement="bottom-end" (openChange)="onSettingsOpenChange($event)">
+        <div ngbDropdown class="settings-menu" container="body" placement="bottom-end" [autoClose]="'outside'" (openChange)="onSettingsOpenChange($event)">
           <button type="button" class="btn settings-trigger" ngbDropdownToggle
             [class.spin-open]="settingsAnimation() === 'open'"
             [class.spin-close]="settingsAnimation() === 'close'"
@@ -39,13 +44,14 @@
           </button>
           <div ngbDropdownMenu class="dropdown-menu dropdown-menu-end settings-dropdown p-2">
             <div class="dropdown-header">APPLICATION SETTINGS</div>
-            <div class="px-2 py-2">
-              <div class="small fw-semibold mb-2">THEME</div>
-              <div class="btn-group w-100" role="group" aria-label="Theme (coming soon)">
-                <button type="button" class="btn btn-sm btn-outline-secondary active" disabled>DARK</button>
-                <button type="button" class="btn btn-sm btn-outline-secondary" disabled>LIGHT</button>
+            <div class="theme-row px-2 py-2" role="group" aria-label="Theme selection">
+              <span class="theme-label">THEME:</span>
+              <div class="btn-group btn-group-sm theme-button-group" role="group" aria-label="Choose light or dark theme">
+                <button type="button" class="btn btn-outline-secondary" [class.active]="theme() === 'light'"
+                  [attr.aria-pressed]="theme() === 'light'" (click)="setTheme('light')">LIGHT</button>
+                <button type="button" class="btn btn-outline-secondary" [class.active]="theme() === 'dark'"
+                  [attr.aria-pressed]="theme() === 'dark'" (click)="setTheme('dark')">DARK</button>
               </div>
-              <div class="form-text">Theme selection will be available in a future release.</div>
             </div>
             <button type="button" ngbDropdownItem disabled>CONFIGURE DATABASE</button>
             <div class="dropdown-divider"></div>

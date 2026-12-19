@@ -1,42 +1,100 @@
 @import "tokens";
 
+:root {
+  color-scheme: dark;
+  --arena-bg: #0b0f17;
+  --arena-surface: #121826;
+  --arena-surface-2: #182134;
+  --arena-input-bg: #090d16;
+  --arena-border: rgba(148, 163, 184, 0.16);
+  --arena-input-border: rgba(148, 163, 184, 0.28);
+  --arena-accent: #38bdf8;
+  --arena-accent-strong: #56c9fb;
+  --arena-accent-warm: #f59e0b;
+  --arena-orange: #fd7e14;
+  --arena-orange-hover: #e66d0d;
+  --arena-text: #e2e8f0;
+  --arena-text-bright: #f8fafc;
+  --arena-muted: #94a3b8;
+  --arena-placeholder: #64748b;
+  --arena-table-stripe: rgba(255, 255, 255, 0.035);
+  --arena-table-hover: rgba(56, 189, 248, 0.075);
+  --arena-card-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+  --bs-info: #38bdf8;
+  --bs-info-rgb: 56, 189, 248;
+  --arena-silhouette-opacity: 0.10;
+  --arena-header-silhouette-opacity: 0.12;
+}
+
+:root[data-bs-theme='light'] {
+  color-scheme: light;
+  --arena-bg: #edf2f7;
+  --arena-surface: #ffffff;
+  --arena-surface-2: #e5edf4;
+  --arena-input-bg: #f8fafc;
+  --arena-border: rgba(71, 85, 105, 0.20);
+  --arena-input-border: rgba(71, 85, 105, 0.28);
+  --arena-accent: #087f9f;
+  --arena-accent-strong: #0b91b5;
+  --arena-accent-warm: #c87913;
+  --arena-orange: #e87922;
+  --arena-orange-hover: #cf6414;
+  --arena-text: #334155;
+  --arena-text-bright: #142235;
+  --arena-muted: #64748b;
+  --arena-placeholder: #8795a7;
+  --arena-table-stripe: rgba(15, 23, 42, 0.035);
+  --arena-table-hover: rgba(8, 127, 159, 0.075);
+  --arena-card-shadow: 0 10px 30px rgba(31, 41, 55, 0.10);
+  --bs-info: #087f9f;
+  --bs-info-rgb: 8, 127, 159;
+  --arena-silhouette-opacity: 0.095;
+  --arena-header-silhouette-opacity: 0.11;
+}
+
 html,
 body {
-  background-color: @arena-bg;
-  color: @arena-text;
+  min-height: 100%;
+  background-color: var(--arena-bg);
+  color: var(--arena-text);
+}
+
+body {
+  transition: background-color 180ms ease, color 180ms ease;
 }
 
 .arena-card {
-  background-color: @arena-surface;
-  border: 1px solid @arena-border;
+  background-color: var(--arena-surface);
+  color: var(--arena-text);
+  border: 1px solid var(--arena-border);
   border-radius: 0.75rem;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+  box-shadow: var(--arena-card-shadow);
 }
 
 .arena-input {
-  background-color: @arena-input-bg;
-  color: @arena-text-bright;
-  border-color: @arena-input-border;
+  background-color: var(--arena-input-bg);
+  color: var(--arena-text-bright);
+  border-color: var(--arena-input-border);
 
   &::placeholder {
-    color: @arena-placeholder;
+    color: var(--arena-placeholder);
   }
 
   &:focus {
-    background-color: @arena-input-bg;
-    color: @arena-text-bright;
-    border-color: @arena-accent;
-    box-shadow: 0 0 0 0.2rem fade(@arena-accent, 20%);
+    background-color: var(--arena-input-bg);
+    color: var(--arena-text-bright);
+    border-color: var(--arena-accent);
+    box-shadow: 0 0 0 0.2rem color-mix(in srgb, var(--arena-accent) 20%, transparent);
   }
 }
 
 .arena-check {
-  background-color: @arena-input-bg;
-  border-color: @arena-input-border;
+  background-color: var(--arena-input-bg);
+  border-color: var(--arena-input-border);
 
   &:checked {
-    background-color: @arena-accent;
-    border-color: @arena-accent;
+    background-color: var(--arena-accent);
+    border-color: var(--arena-accent);
   }
 }
 
@@ -45,18 +103,74 @@ body {
   font-size: 0.85rem;
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  color: @arena-muted;
+  color: var(--arena-muted);
 }
 
 .btn-orange {
-  background-color: @arena-orange;
-  border-color: @arena-orange;
+  background-color: var(--arena-orange);
+  border-color: var(--arena-orange);
   color: #111;
 
   &:hover,
   &:focus {
-    background-color: darken(@arena-orange, 6%);
-    border-color: darken(@arena-orange, 9%);
+    background-color: var(--arena-orange-hover);
+    border-color: var(--arena-orange-hover);
     color: #111;
   }
+}
+
+// The app uses Bootstrap's dark utility classes for its original dark presentation.
+// In light mode, remap those utilities to the selected palette instead of leaving
+// isolated charcoal panels and white text behind.
+html[data-bs-theme='light'] {
+  .bg-dark {
+    background-color: var(--arena-surface-2) !important;
+  }
+
+  .text-light {
+    color: var(--arena-text) !important;
+  }
+
+  .border-secondary {
+    border-color: var(--arena-border) !important;
+  }
+
+  .bg-black {
+    background-color: var(--arena-surface-2) !important;
+  }
+
+  .btn-outline-info {
+    --bs-btn-color: var(--arena-accent);
+    --bs-btn-border-color: var(--arena-accent);
+    --bs-btn-hover-color: #ffffff;
+    --bs-btn-hover-bg: var(--arena-accent);
+    --bs-btn-hover-border-color: var(--arena-accent);
+    --bs-btn-active-color: #ffffff;
+    --bs-btn-active-bg: var(--arena-accent);
+    --bs-btn-active-border-color: var(--arena-accent);
+  }
+
+  .btn-outline-light {
+    --bs-btn-color: var(--arena-text);
+    --bs-btn-border-color: rgba(71, 85, 105, 0.42);
+    --bs-btn-hover-color: var(--arena-text-bright);
+    --bs-btn-hover-bg: var(--arena-surface-2);
+    --bs-btn-hover-border-color: var(--arena-accent);
+    --bs-btn-active-color: var(--arena-text-bright);
+    --bs-btn-active-bg: var(--arena-surface-2);
+    --bs-btn-active-border-color: var(--arena-accent);
+  }
+
+  .table-dark {
+    --bs-table-color: var(--arena-text);
+    --bs-table-bg: var(--arena-surface);
+    --bs-table-border-color: var(--arena-border);
+    --bs-table-striped-bg: var(--arena-table-stripe);
+    --bs-table-striped-color: var(--arena-text);
+    --bs-table-active-bg: var(--arena-table-hover);
+    --bs-table-active-color: var(--arena-text-bright);
+    --bs-table-hover-bg: var(--arena-table-hover);
+    --bs-table-hover-color: var(--arena-text-bright);
+  }
+
 }

@@ -12,8 +12,8 @@
   display: inline-flex;
   padding: 0.2rem;
   border-radius: 999px;
-  background: fade(@arena-input-bg, 90%);
-  border: 1px solid fade(@arena-accent, 28%);
+  background: color-mix(in srgb, @arena-input-bg 90%, transparent);
+  border: 1px solid color-mix(in srgb, @arena-accent 28%, transparent);
   box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.25);
 }
 
@@ -35,8 +35,8 @@
 
   &.active {
     color: #052033;
-    background: linear-gradient(180deg, lighten(@arena-accent, 6%) 0%, @arena-accent 100%);
-    box-shadow: 0 0 0 1px fade(@arena-accent, 40%), 0 8px 18px fade(@arena-accent, 22%);
+    background: linear-gradient(180deg, @arena-accent-strong 0%, @arena-accent 100%);
+    box-shadow: 0 0 0 1px color-mix(in srgb, @arena-accent 40%, transparent), 0 8px 18px color-mix(in srgb, @arena-accent 22%, transparent);
   }
 }
 
@@ -45,5 +45,5 @@
 }
 
 .swap-row td {
-  background: fade(@arena-accent, 8%);
+  background: color-mix(in srgb, @arena-accent 8%, transparent);
 }

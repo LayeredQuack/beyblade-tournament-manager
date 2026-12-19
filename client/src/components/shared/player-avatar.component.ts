@@ -30,8 +30,8 @@ import { Component, computed, effect, input, signal } from '@angular/core';
       height: 2.25rem;
       border-radius: 50%;
       object-fit: cover;
-      background: #182134;
-      border: 1px solid rgba(148, 163, 184, 0.28);
+      background: var(--arena-surface-2);
+      border: 1px solid var(--arena-input-border);
     }
     .player-avatar-lg {
       width: 4.5rem;
@@ -44,7 +44,7 @@ import { Component, computed, effect, input, signal } from '@angular/core';
       font-weight: 800;
       font-size: 0.72rem;
       letter-spacing: 0.04em;
-      color: #38bdf8;
+      color: var(--arena-accent);
       text-transform: uppercase;
     }
     .player-avatar-lg.player-avatar-fallback {

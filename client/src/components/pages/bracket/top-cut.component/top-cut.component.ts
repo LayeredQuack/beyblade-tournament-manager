@@ -27,6 +27,7 @@ import {
   seedPlayersIntoBracket,
 } from './bracket.util';
 import { extractPlayers, initials } from './player.adapter';
+import { PointButtonsComponent } from '../../../shared/point-buttons.component';
 
 export interface TopCutMatchResult {
   matchId: string;
@@ -48,7 +49,7 @@ type ViewMode = 'bracket' | 'table';
 @Component({
   selector: 'app-top-cut',
   standalone: true,
-  imports: [CommonModule, NgTemplateOutlet, NgbTooltipModule],
+  imports: [CommonModule, NgTemplateOutlet, NgbTooltipModule, PointButtonsComponent],
   templateUrl: './top-cut.component.html',
   styleUrl: './top-cut.component.less',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -66,6 +67,7 @@ export class TopCutComponent {
 
   readonly viewMode = signal<ViewMode>('bracket');
   readonly draftScores = signal<Record<string, { a: string; b: string }>>({});
+  readonly selectedSideByMatch = signal<Record<string, 'A' | 'B' | null>>({});
   readonly errorByMatch = signal<Record<string, string>>({});
 
   readonly players = computed(() =>
@@ -106,6 +108,7 @@ export class TopCutComponent {
       const next = seedPlayersIntoBracket(buildEmptyBracket(size, third), players);
       this.state.set(next);
       this.draftScores.set({});
+      this.selectedSideByMatch.set({});
       this.errorByMatch.set({});
     });
   }
@@ -115,21 +118,73 @@ export class TopCutComponent {
   }
 
   onScoreInput(match: BracketMatch, side: 'a' | 'b', value: string): void {
+    const cleaned = value === '' ? '' : String(Math.max(0, Math.floor(Number(value) || 0)));
     this.draftScores.update((all) => {
       const current = all[match.id] ?? {
         a: this.scoreText(match.slotA.score),
         b: this.scoreText(match.slotB.score),
       };
+      const updated = { ...current, [side]: cleaned };
+
+      const na = updated.a === '' ? null : Number(updated.a);
+      const nb = updated.b === '' ? null : Number(updated.b);
+      if (na !== null && nb !== null && na !== nb) {
+        this.selectedSideByMatch.update((sides) => ({
+          ...sides,
+          [match.id]: na > nb ? 'A' : 'B',
+        }));
+      }
+
       return {
         ...all,
-        [match.id]: { ...current, [side]: value },
+        [match.id]: updated,
       };
     });
-    this.errorByMatch.update((e) => {
-      const copy = { ...e };
-      delete copy[match.id];
-      return copy;
-    });
+    this.clearError(match.id);
+  }
+
+  addFinishPoints(match: BracketMatch, side: 'A' | 'B', points: 3 | 2 | 1): void {
+    if (match.locked || !match.slotA.player || !match.slotB.player) {
+      return;
+    }
+
+    const current = this.draftFor(match);
+    const baseA = current.a === '' ? 0 : Math.max(0, Number(current.a) || 0);
+    const baseB = current.b === '' ? 0 : Math.max(0, Number(current.b) || 0);
+
+    const nextA = side === 'A' ? baseA + points : baseA;
+    const nextB = side === 'B' ? baseB + points : baseB;
+
+    this.draftScores.update((all) => ({
+      ...all,
+      [match.id]: {
+        a: String(nextA),
+        b: String(nextB),
+      },
+    }));
+
+    if (nextA > nextB) {
+      this.selectedSideByMatch.update((sides) => ({ ...sides, [match.id]: 'A' }));
+    } else if (nextB > nextA) {
+      this.selectedSideByMatch.update((sides) => ({ ...sides, [match.id]: 'B' }));
+    }
+
+    this.clearError(match.id);
+  }
+
+  resetDraftScores(match: BracketMatch): void {
+    if (match.locked) {
+      return;
+    }
+    this.draftScores.update((all) => ({
+      ...all,
+      [match.id]: { a: '0', b: '0' },
+    }));
+    this.selectedSideByMatch.update((sides) => ({
+      ...sides,
+      [match.id]: null,
+    }));
+    this.clearError(match.id);
   }
 
   scoreText(score: number | null): string {
@@ -145,36 +200,60 @@ export class TopCutComponent {
     );
   }
 
+  selectedSide(match: BracketMatch): 'A' | 'B' | null {
+    if (match.slotA.isWinner) {
+      return 'A';
+    }
+    if (match.slotB.isWinner) {
+      return 'B';
+    }
+    return this.selectedSideByMatch()[match.id] ?? null;
+  }
+
   canConfirm(match: BracketMatch): boolean {
     if (match.locked || !match.slotA.player || !match.slotB.player) {
       return false;
     }
     const { a, b } = this.draftFor(match);
+    const chosenSide = this.selectedSideByMatch()[match.id] ?? null;
     if (a === '' || b === '') {
-      return false;
+      return chosenSide !== null;
     }
     const na = Number(a);
     const nb = Number(b);
-    return Number.isFinite(na) && Number.isFinite(nb) && na !== nb && na >= 0 && nb >= 0;
+    return (
+      Number.isFinite(na) &&
+      Number.isFinite(nb) &&
+      na >= 0 &&
+      nb >= 0 &&
+      (na !== nb || chosenSide !== null)
+    );
   }
 
   confirm(match: BracketMatch): void {
     if (!this.canConfirm(match)) {
       const { a, b } = this.draftFor(match);
-      let message = 'Enter both scores.';
-      if (a !== '' && b !== '' && a === b) {
-        message = 'Scores cannot be tied — enter a winner.';
+      let message = 'Enter scores or use +3 / +2 / +1 buttons, and pick a winner if tied.';
+      if (a === '' || b === '') {
+        message = 'Enter both scores or select a winner first.';
       }
       this.errorByMatch.update((e) => ({ ...e, [match.id]: message }));
       return;
     }
 
     const { a, b } = this.draftFor(match);
-    const scoreA = Number(a);
-    const scoreB = Number(b);
+    const scoreA = a === '' ? 0 : Number(a);
+    const scoreB = b === '' ? 0 : Number(b);
+    const sideOverride =
+      scoreA === scoreB ? (this.selectedSideByMatch()[match.id] ?? null) : null;
+
     const current = cloneState(this.state());
-    const result = applyMatchResult(current, match.id, scoreA, scoreB, null);
+    const result = applyMatchResult(current, match.id, scoreA, scoreB, sideOverride);
     this.state.set(result.state);
+    this.draftScores.update((all) => ({
+      ...all,
+      [match.id]: { a: String(scoreA), b: String(scoreB) },
+    }));
     this.persistAndEmit(match, scoreA, scoreB, result.winner, result.state);
   }
 
@@ -183,16 +262,19 @@ export class TopCutComponent {
       return;
     }
     const draft = this.draftFor(match);
-    let scoreA = draft.a === '' ? null : Number(draft.a);
-    let scoreB = draft.b === '' ? null : Number(draft.b);
+    let scoreA = draft.a === '' ? 0 : Math.max(0, Number(draft.a) || 0);
+    let scoreB = draft.b === '' ? 0 : Math.max(0, Number(draft.b) || 0);
 
-    if (scoreA == null || scoreB == null || scoreA === scoreB) {
+    if (scoreA === scoreB) {
       scoreA = side === 'A' ? 1 : 0;
       scoreB = side === 'B' ? 1 : 0;
     } else if ((side === 'A' && scoreA < scoreB) || (side === 'B' && scoreB < scoreA)) {
-      scoreA = side === 'A' ? 1 : 0;
-      scoreB = side === 'B' ? 1 : 0;
+      const temp = scoreA;
+      scoreA = scoreB;
+      scoreB = temp;
     }
+
+    this.selectedSideByMatch.update((sides) => ({ ...sides, [match.id]: side }));
 
     const current = cloneState(this.state());
     const result = applyMatchResult(current, match.id, scoreA, scoreB, side);
@@ -201,8 +283,36 @@ export class TopCutComponent {
       ...all,
       [match.id]: { a: String(scoreA), b: String(scoreB) },
     }));
+    this.clearError(match.id);
 
     this.persistAndEmit(match, scoreA, scoreB, result.winner, result.state);
+  }
+
+  private resolveBackendMatchId(match: BracketMatch): number | null {
+    const p1Id = match.slotA.player?.entryId;
+    const p2Id = match.slotB.player?.entryId;
+    if (!p1Id || !p2Id) {
+      return null;
+    }
+
+    const candidates = (this.matches() ?? []).filter(
+      (m) => m.stage.toLowerCase() !== 'swiss'
+    );
+    const matched = candidates.find((m) => {
+      const m1 = m.player1.entryId;
+      const m2 = m.player2?.entryId;
+      const samePair =
+        (m1 === p1Id && m2 === p2Id) || (m1 === p2Id && m2 === p1Id);
+      if (!samePair) {
+        return false;
+      }
+      if (match.roundIndex >= 0 && m.roundNumber > 0) {
+        return m.roundNumber === match.roundIndex + 1;
+      }
+      return true;
+    });
+
+    return matched?.id ?? null;
   }
 
   private persistAndEmit(
@@ -216,11 +326,11 @@ export class TopCutComponent {
       this.tournamentService.currentTournament()?.tournament.id ??
       this.tournamentService.selectedTournamentId();
 
-    const numericMatchId = Number(match.id.replace(/\D+/g, ''));
-    if (tournamentId && Number.isFinite(numericMatchId) && numericMatchId > 0) {
+    const backendMatchId = this.resolveBackendMatchId(match);
+    if (tournamentId && backendMatchId !== null) {
       this.tournamentService.saveMatchResult({
         tournamentId,
-        matchId: numericMatchId,
+        matchId: backendMatchId,
         player1Points: scoreA,
         player2Points: scoreB,
         winnerEntryId: winner?.entryId ?? null,
@@ -263,6 +373,12 @@ export class TopCutComponent {
       delete copy[match.id];
       return copy;
     });
+    this.selectedSideByMatch.update((sides) => {
+      const copy = { ...sides };
+      delete copy[match.id];
+      return copy;
+    });
+    this.clearError(match.id);
     if (match.isFinal) {
       this.championChange.emit(null);
     }
@@ -283,6 +399,14 @@ export class TopCutComponent {
 
   trackMatch(_index: number, match: BracketMatch): string {
     return match.id;
+  }
+
+  private clearError(matchId: string): void {
+    this.errorByMatch.update((e) => {
+      const copy = { ...e };
+      delete copy[matchId];
+      return copy;
+    });
   }
 
   private isDownstreamLocked(state: BracketState, match: BracketMatch): boolean {

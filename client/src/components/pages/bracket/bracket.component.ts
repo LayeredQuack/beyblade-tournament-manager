@@ -1,4 +1,4 @@
-import { Component, computed, inject, OnInit, signal } from '@angular/core';
+import { Component, computed, effect, inject, OnInit, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import { NgbAlertModule } from '@ng-bootstrap/ng-bootstrap';
@@ -13,6 +13,8 @@ import {
 } from '../../../generated/socket-message';
 import { SwissMatchSaveEvent } from './swiss/swiss-row.component/swiss-row.component';
 import { ActiveTournamentSelectorComponent } from '../../shared/active-tournament-selector.component';
+
+type StageView = 'swiss' | 'top-cut';
 
 @Component({
   selector: 'app-bracket',
@@ -36,6 +38,7 @@ export class BracketComponent implements OnInit {
 
   protected readonly statusMessage = signal<string | null>(null);
   protected readonly errorMessage = signal<string | null>(null);
+  protected readonly activeStageView = signal<StageView>('swiss');
 
   protected readonly summary = computed<TournamentSummary | null>(
     () => this.tournament()?.tournament ?? null
@@ -55,6 +58,17 @@ export class BracketComponent implements OnInit {
     }
     return snap.matches.some(
       (m: TournamentMatch) => m.stage.toLowerCase() !== 'swiss'
+    );
+  });
+
+  protected readonly hasSwissMatches = computed(() => {
+    const snap = this.tournament();
+    if (!snap) {
+      return false;
+    }
+    return (
+      snap.tournament.swissRoundsTotal > 0 ||
+      snap.matches.some((m: TournamentMatch) => m.stage.toLowerCase() === 'swiss')
     );
   });
 
@@ -97,6 +111,15 @@ export class BracketComponent implements OnInit {
       .subscribe((message) => {
         this.errorMessage.set(message);
       });
+
+    effect(() => {
+      const snap = this.tournament();
+      if (!snap) {
+        this.activeStageView.set('swiss');
+        return;
+      }
+      this.activeStageView.set(this.isEliminationStage() ? 'top-cut' : 'swiss');
+    });
   }
 
   ngOnInit(): void {
@@ -105,6 +128,10 @@ export class BracketComponent implements OnInit {
     if (selectedId !== null) {
       this.tournamentService.requestTournamentDetail(selectedId);
     }
+  }
+
+  protected setStageView(view: StageView): void {
+    this.activeStageView.set(view);
   }
 
   protected onTournamentSelected(id: number | null): void {

@@ -2,6 +2,22 @@
 
 :host {
   display: block;
+  color: @arena-text;
+}
+
+.top-cut {
+  color: @arena-text;
+}
+
+.top-cut-subtitle,
+.top-cut-muted {
+  color: @arena-muted;
+}
+
+.top-cut-alert {
+  background-color: @arena-surface;
+  color: @arena-text;
+  border-color: @arena-border;
 }
 
 .champion-badge {
@@ -9,16 +25,18 @@
 }
 
 .seed-chip {
+  background-color: @arena-surface-2;
+  color: @arena-text-bright;
+  border: 1px solid @arena-border;
   font-weight: 500;
 
   .seed-num {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-width: 1.15rem;
-    margin-right: 0.15rem;
+    margin-right: 0.2rem;
     font-variant-numeric: tabular-nums;
-    color: var(--bs-primary);
+    color: @arena-accent;
   }
 }
 
@@ -29,7 +47,7 @@
 
 .bracket {
   display: grid;
-  grid-template-columns: repeat(var(--rounds, 3), minmax(260px, 1fr));
+  grid-template-columns: repeat(var(--rounds, 3), minmax(265px, 1fr));
   gap: 1.25rem;
   min-width: 720px;
 }
@@ -47,7 +65,7 @@
   color: @arena-muted;
   margin-bottom: 0.75rem;
   padding-bottom: 0.35rem;
-  border-bottom: 1px solid var(--bs-border-color);
+  border-bottom: 1px solid @arena-border;
 }
 
 .round-matches {
@@ -69,7 +87,7 @@
   left: 0;
   top: 50%;
   width: 0.75rem;
-  border-top: 2px solid var(--bs-border-color);
+  border-top: 2px solid @arena-border;
 }
 
 .bracket-round[data-round='0'] .match-slot::before {
@@ -81,15 +99,18 @@
 }
 
 .match-card {
-  border-left: 3px solid var(--bs-primary);
+  background-color: @arena-surface;
+  color: @arena-text;
+  border: 1px solid @arena-border;
+  border-left: 3px solid @arena-accent;
 
   &.bye {
-    border-left-color: var(--bs-secondary);
+    border-left-color: @arena-muted;
     opacity: 0.85;
   }
 
   &.third {
-    border-left-color: var(--bs-secondary);
+    border-left-color: @arena-muted;
   }
 
   &.final-match {
@@ -97,33 +118,50 @@
   }
 
   &.locked {
-    background: var(--bs-tertiary-bg);
+    background-color: @arena-surface-2;
   }
 
   .card-header {
-    background: transparent;
+    background-color: transparent;
+    color: @arena-text-bright;
+    border-bottom-color: @arena-border;
   }
 
   .card-footer {
-    background: transparent;
+    background-color: transparent;
+    border-top-color: @arena-border;
   }
 }
 
 .slot-row {
-  min-height: 48px;
-  padding: 0.35rem 0.6rem;
+  background-color: @arena-surface;
+  color: @arena-text;
+  border-color: @arena-border;
+  padding: 0.4rem 0.6rem;
+
+  .slot-select-btn {
+    color: @arena-text;
+  }
+
+  .slot-player-name {
+    color: @arena-text;
+  }
 
   &.winner {
-    background: rgba(var(--bs-success-rgb), 0.12);
+    background-color: rgba(25, 135, 84, 0.18);
     font-weight: 600;
+
+    .slot-player-name {
+      color: @arena-accent;
+    }
   }
 
   &.loser {
-    opacity: 0.55;
+    opacity: 0.6;
   }
 
   &.bye-slot {
-    opacity: 0.6;
+    opacity: 0.65;
   }
 }
 
@@ -137,10 +175,20 @@
 }
 
 .score-input {
+  background-color: @arena-input-bg;
+  color: @arena-text-bright;
+  border-color: @arena-input-border;
   width: 3.4rem;
   text-align: center;
   padding-left: 0.25rem;
   padding-right: 0.25rem;
+
+  &:focus {
+    background-color: @arena-input-bg;
+    color: @arena-text-bright;
+    border-color: @arena-accent;
+    box-shadow: none;
+  }
 
   /* Hide number spinners so the bracket stays compact */
   appearance: textfield;
@@ -161,15 +209,15 @@
   flex: 0 0 auto;
   border-radius: 50%;
   overflow: hidden;
-  background: var(--bs-secondary-bg);
-  color: var(--bs-body-color);
+  background-color: @arena-surface-2;
+  color: @arena-text;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   font-size: 0.7rem;
   font-weight: 700;
   line-height: 1;
-  border: 1px solid var(--bs-border-color);
+  border: 1px solid @arena-border;
 
   img {
     width: 100%;
@@ -190,7 +238,8 @@
 
 .champion-card {
   border: 2px solid @arena-accent-warm;
-  background: var(--bs-body-bg);
+  background-color: @arena-surface;
+  color: @arena-text;
 }
 
 .extras-stack {
@@ -199,9 +248,14 @@
 }
 
 .top-cut-table {
+  background-color: @arena-surface;
+  color: @arena-text;
+  border-color: @arena-border;
+
   td,
   th {
     vertical-align: middle;
+    border-color: @arena-border;
   }
 }
 

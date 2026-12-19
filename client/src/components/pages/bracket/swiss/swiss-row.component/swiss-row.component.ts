@@ -2,6 +2,7 @@ import { Component, computed, effect, input, output, signal } from '@angular/cor
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { TournamentMatch } from '../../../../../generated/socket-message';
+import { PointButtonsComponent } from '../../../../shared/point-buttons.component';
 
 export interface SwissMatchSaveEvent {
   matchId: number;
@@ -19,7 +20,7 @@ export interface SwissMatchSaveEvent {
 @Component({
   selector: 'tr[app-swiss-row]',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, PointButtonsComponent],
   templateUrl: './swiss-row.component.html',
   styleUrl: './swiss-row.component.less'
 })

@@ -82,7 +82,29 @@
 
   <!-- Swiss Rounds or Top Cut / Single Elimination -->
   <div class="col-xl-8">
-    @if (isEliminationStage()) {
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+      <span class="small text-secondary">
+        Viewing:
+        <strong class="text-light">
+          {{ activeStageView() === 'top-cut' ? 'Top Cut' : 'Swiss Rounds' }}
+        </strong>
+      </span>
+
+      <div class="btn-group btn-group-sm" role="group" aria-label="Swiss and Top Cut view toggle">
+        @if (hasSwissMatches()) {
+        <button type="button" class="btn btn-outline-light" [class.active]="activeStageView() === 'swiss'"
+          (click)="setStageView('swiss')">
+          Swiss Rounds
+        </button>
+        }
+        <button type="button" class="btn btn-outline-light" [class.active]="activeStageView() === 'top-cut'"
+          (click)="setStageView('top-cut')">
+          Top Cut
+        </button>
+      </div>
+    </div>
+
+    @if (activeStageView() === 'top-cut') {
     <app-top-cut [matches]="active.matches" [standings]="rankedStandings()" [topCutSize]="active.tournament.topCutSize"
       [includeThirdPlaceMatch]="active.tournament.includeThirdPlaceMatch" (matchResult)="onTopCutMatchResult($event)"
       (championChange)="onChampionChange($event)" />

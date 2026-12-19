@@ -54,3 +54,31 @@
     }
   }
 }
+
+.settings-trigger {
+  width: 2.45rem;
+  height: 2.45rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.2rem;
+  line-height: 1;
+}
+
+.settings-dropdown {
+  min-width: 15rem;
+  color: @arena-text;
+  background: @arena-surface;
+  border: 1px solid @arena-border;
+  box-shadow: 0 0.75rem 2rem fade(#000, 35%);
+
+  .dropdown-header,
+  .dropdown-item,
+  .form-text {
+    color: @arena-muted;
+  }
+
+  .dropdown-item:disabled {
+    opacity: 0.55;
+  }
+}

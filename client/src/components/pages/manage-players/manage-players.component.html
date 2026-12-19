@@ -35,11 +35,11 @@
 }
 
 <div class="d-flex align-items-center gap-2 mb-3">
-  <div class="btn-group" role="group" aria-label="Player status">
+  <span class="text-secondary small me-auto">Inactive players are retained for tournament history and can be reactivated.</span>
+  <div class="btn-group ms-auto" role="group" aria-label="Player status">
     <button type="button" class="btn btn-outline-info" [class.active]="!showInactive()" (click)="setPlayerView(false)">ACTIVE</button>
     <button type="button" class="btn btn-outline-info" [class.active]="showInactive()" (click)="setPlayerView(true)">INACTIVE</button>
   </div>
-  <span class="text-secondary small">Inactive players are retained for tournament history and can be reactivated.</span>
 </div>
 
 <section class="card bg-dark text-light border-secondary">

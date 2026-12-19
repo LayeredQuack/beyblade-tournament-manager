@@ -45,4 +45,5 @@ public static class SocketMessageTypes
 
     // Server-to-client error.
     public const string Error = "error";
+    public const string ServerVersion = "server-version";
 }

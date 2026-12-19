@@ -1,7 +1,8 @@
-import { Component, inject, OnInit } from '@angular/core';
+import { Component, inject, OnInit, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
-import { NgbNavModule } from '@ng-bootstrap/ng-bootstrap';
+import { NgbDropdownModule, NgbNavModule } from '@ng-bootstrap/ng-bootstrap';
+import { SocketMessageTypes } from '../generated/socket-message';
 import { ConnectionStatus, WebSocketService } from '../services/web-socket.service';
 
 interface NavTab {
@@ -13,7 +14,7 @@ interface NavTab {
 @Component({
   selector: 'app-root',
   standalone: true,
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, NgbNavModule],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, NgbNavModule, NgbDropdownModule],
   templateUrl: './app.html',
   styleUrl: './app.less'
 })
@@ -22,6 +23,7 @@ export class App implements OnInit {
 
   protected readonly title = 'Beyblade Tournament Manager';
   protected readonly subtitle = 'Match Organizer';
+  protected readonly serverVersion = signal('Connecting…');
 
   protected readonly tabs: NavTab[] = [
     { id: 'bracket', label: 'Bracket Page', path: '/bracket' },
@@ -36,6 +38,21 @@ export class App implements OnInit {
   );
 
   ngOnInit(): void {
+    this.ws.messages$
+      .subscribe((raw) => {
+        try {
+          const message = JSON.parse(raw) as {
+            type?: string;
+            payload?: { version?: string };
+          };
+          if (message.type === SocketMessageTypes.serverVersion && message.payload?.version) {
+            this.serverVersion.set(message.payload.version);
+          }
+        } catch {
+          // Other socket consumers own their message parsing and validation.
+        }
+      });
+
     this.ws.connect();
   }
 }

@@ -67,6 +67,7 @@ export const SocketMessageTypes = {
   nextMatchLoaded: 'next-match-loaded',
   tournamentChanged: 'tournament-changed',
   error: 'error',
+  serverVersion: 'server-version',
 } as const;
 
 export type SocketMessageTypesValue = (typeof SocketMessageTypes)[keyof typeof SocketMessageTypes];
@@ -244,6 +245,10 @@ export interface SocketErrorResponsePayload {
   code: string;
   message: string;
   details: Record<string, string[]> | null;
+}
+
+export interface ServerVersionResponsePayload {
+  version: string;
 }
 
 export interface TournamentSummary {

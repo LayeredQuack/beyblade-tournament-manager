@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
@@ -116,6 +117,13 @@ app.Map("/ws", async context =>
     var playerDirectory = context.RequestServices.GetRequiredService<PlayerDirectoryService>();
     var connections = context.RequestServices.GetRequiredService<WebSocketConnectionManager>();
     var connectionId = connections.Register(webSocket);
+    var version = ReadServerVersion();
+    var versionOptions = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+    var versionMessage = SerializeEnvelope(
+        SocketMessageTypes.ServerVersion,
+        new ServerVersionResponsePayload(version),
+        versionOptions);
+    await connections.SendAsync(connectionId, versionMessage, context.RequestAborted);
     var buffer = new byte[1024 * 4];
 
     try
@@ -175,8 +183,12 @@ app.Map("/ws", async context =>
 string angularBuildPath = builder.Configuration["Angular:BuildPath"]
     ?? "../www/browser";
 
-string staticRootPath = Path.GetFullPath(
+var configuredStaticRoot = Path.GetFullPath(
     Path.Combine(Directory.GetCurrentDirectory(), angularBuildPath));
+var packagedStaticRoot = Path.Combine(AppContext.BaseDirectory, "www", "browser");
+string staticRootPath = Directory.Exists(packagedStaticRoot)
+    ? packagedStaticRoot
+    : configuredStaticRoot;
 
 app.Logger.LogInformation("Serving Angular from: {Path}", staticRootPath);
 
@@ -209,7 +221,39 @@ app.MapFallbackToFile("index.html", new StaticFileOptions
 int port = builder.Configuration.GetValue<int>("Port", 5000);
 app.Urls.Add($"http://0.0.0.0:{port}");
 
-app.Run();
+await app.StartAsync();
+var browserUrl = $"http://localhost:{port}";
+var versionAtStartup = ReadServerVersion();
+Console.WriteLine();
+Console.WriteLine($"Beyblade Tournament Manager v{versionAtStartup} is running.");
+Console.WriteLine($"Open your browser at: {browserUrl}");
+Console.WriteLine("Press Ctrl+C to stop the server.");
+
+if (builder.Configuration.GetValue<bool>("OpenBrowser", true))
+{
+    try
+    {
+        Process.Start(new ProcessStartInfo(browserUrl) { UseShellExecute = true });
+    }
+    catch (Exception ex)
+    {
+        app.Logger.LogWarning(ex, "Could not open a browser automatically. Visit {Url} manually.", browserUrl);
+    }
+}
+
+await app.WaitForShutdownAsync();
+
+static string ReadServerVersion()
+{
+    var versionPath = Path.Combine(AppContext.BaseDirectory, "Version.txt");
+    if (!File.Exists(versionPath))
+    {
+        return "0.1.0";
+    }
+
+    var version = File.ReadAllText(versionPath).Trim();
+    return string.IsNullOrWhiteSpace(version) ? "0.1.0" : version;
+}
 
 static string SerializeEnvelope<TPayload>(
     string type,

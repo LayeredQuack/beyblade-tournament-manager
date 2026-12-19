@@ -14,28 +14,43 @@
         </div>
       </a>
 
-      @switch (wsStatus()) {
-        @case ('connected') {
-          <span class="badge rounded-pill text-bg-dark border border-info-subtle text-info px-3 py-2">
-            LIVE WS
-          </span>
+      <div class="d-flex align-items-center gap-2 ms-auto">
+        @switch (wsStatus()) {
+          @case ('connected') {
+            <span class="badge rounded-pill text-bg-dark border border-info-subtle text-info px-3 py-2">WS LIVE</span>
+          }
+          @case ('connecting') {
+            <span class="badge rounded-pill text-bg-dark border border-warning-subtle text-warning px-3 py-2">CONNECTING WS</span>
+          }
+          @case ('error') {
+            <span class="badge rounded-pill text-bg-dark border border-danger-subtle text-danger px-3 py-2">WS ERROR</span>
+          }
+          @default {
+            <span class="badge rounded-pill text-bg-dark border border-secondary text-secondary px-3 py-2">OFFLINE WS</span>
+          }
         }
-        @case ('connecting') {
-          <span class="badge rounded-pill text-bg-dark border border-warning-subtle text-warning px-3 py-2">
-            CONNECTING WS
-          </span>
-        }
-        @case ('error') {
-          <span class="badge rounded-pill text-bg-dark border border-danger-subtle text-danger px-3 py-2">
-            WS ERROR
-          </span>
-        }
-        @default {
-          <span class="badge rounded-pill text-bg-dark border border-secondary text-secondary px-3 py-2">
-            OFFLINE WS
-          </span>
-        }
-      }
+
+        <div ngbDropdown class="settings-menu" placement="bottom-end">
+          <button type="button" class="btn btn-outline-secondary settings-trigger" ngbDropdownToggle
+            aria-label="Settings" title="Settings">
+            <span aria-hidden="true">⚙</span>
+          </button>
+          <div ngbDropdownMenu class="dropdown-menu dropdown-menu-end settings-dropdown p-2">
+            <div class="dropdown-header">APPLICATION SETTINGS</div>
+            <div class="px-2 py-2">
+              <div class="small fw-semibold mb-2">THEME</div>
+              <div class="btn-group w-100" role="group" aria-label="Theme (coming soon)">
+                <button type="button" class="btn btn-sm btn-outline-secondary active" disabled>DARK</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary" disabled>LIGHT</button>
+              </div>
+              <div class="form-text">Theme selection will be available in a future release.</div>
+            </div>
+            <button type="button" ngbDropdownItem disabled>CONFIGURE DATABASE</button>
+            <div class="dropdown-divider"></div>
+            <div class="px-3 py-2 small text-secondary text-nowrap">VERSION: {{ serverVersion() }}</div>
+          </div>
+        </div>
+      </div>
     </div>
 
     <ul ngbNav class="nav nav-tabs arena-nav">

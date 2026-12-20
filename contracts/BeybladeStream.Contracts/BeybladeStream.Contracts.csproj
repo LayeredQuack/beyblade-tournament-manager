@@ -5,7 +5,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <IsPackable>true</IsPackable>
     <PackageId>BeybladeStream.Contracts</PackageId>
-    <Version>1.0.0</Version>
+    <Version>1.1.0</Version>
     <Description>Versioned REST contracts shared by Beyblade Tournament Manager and QuackStudio.</Description>
   </PropertyGroup>
 </Project>

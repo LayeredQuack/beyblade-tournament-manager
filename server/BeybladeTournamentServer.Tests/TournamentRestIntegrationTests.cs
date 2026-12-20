@@ -42,15 +42,45 @@ public sealed class TournamentRestIntegrationTests
                 Assert.Equal("BladeFan", player.ExternalUsername);
                 Assert.Equal("twitch", player.Platform);
                 Assert.Equal("Wizard Rod 5-70 Ball", player.Combo);
-                Assert.Equal("BladeFan-twitch", player.DisplayName);
+                Assert.Equal("Wizard Rod", player.DisplayName);
             },
             player =>
             {
                 Assert.Equal("SpinMaster", player.ExternalUsername);
                 Assert.Equal("youtube", player.Platform);
                 Assert.Equal("Dran Sword 3-60 F", player.Combo);
-                Assert.Equal("SpinMaster-youtube", player.DisplayName);
+                Assert.Equal("Dran Sword", player.DisplayName);
             });
+    }
+
+
+    [Fact]
+    public async Task RestCreatedTournament_KeepsDisplayNameSnapshotWhenSameUserSubmitsAnotherCombo()
+    {
+        await using var fixture = await RestTournamentFixture.CreateAsync();
+
+        var first = await fixture.Lifecycle.CreateTournamentFromRestAsync(new CreateTournamentRequest(
+            "display-snapshot-one",
+            "First Event",
+            [
+                new TournamentEntrant("BladeFan", "twitch", "Wizard Rod 5-70 Ball"),
+                new TournamentEntrant("OtherFan", "youtube", "Dran Sword 3-60 F")
+            ]));
+        var second = await fixture.Lifecycle.CreateTournamentFromRestAsync(new CreateTournamentRequest(
+            "display-snapshot-two",
+            "Second Event",
+            [
+                new TournamentEntrant("BladeFan", "twitch", "Phoenix Wing 9-60 Ball"),
+                new TournamentEntrant("OtherFan2", "youtube", "Cobalt Dragoon 5-60 Elevate")
+            ]));
+
+        var firstSnapshot = await fixture.Query.GetTournamentAsync(first.TournamentId);
+        var secondSnapshot = await fixture.Query.GetTournamentAsync(second.TournamentId);
+
+        Assert.NotNull(firstSnapshot);
+        Assert.NotNull(secondSnapshot);
+        Assert.Equal("Wizard Rod", Assert.Single(firstSnapshot.Players.Where(player => player.ExternalUsername == "BladeFan")).DisplayName);
+        Assert.Equal("Phoenix Wing", Assert.Single(secondSnapshot.Players.Where(player => player.ExternalUsername == "BladeFan")).DisplayName);
     }
 
     [Fact]
@@ -176,7 +206,7 @@ public sealed class TournamentRestIntegrationTests
         var request = new CreateTournamentRequest(
             "external-1",
             "Stream Cup",
-            [new TournamentEntrant("BladeFan", "twitch", "Combo")]);
+            [new TournamentEntrant("BladeFan", "twitch", "Wizard Rod 5-70 Ball", "Wizard Rod")]);
 
         var json = JsonSerializer.Serialize(request, new JsonSerializerOptions(JsonSerializerDefaults.Web));
 
@@ -184,6 +214,8 @@ public sealed class TournamentRestIntegrationTests
         Assert.Contains("\"players\":[", json);
         Assert.Contains("\"username\":\"BladeFan\"", json);
         Assert.Contains("\"platform\":\"twitch\"", json);
+        Assert.Contains("\"combo\":\"Wizard Rod 5-70 Ball\"", json);
+        Assert.Contains("\"displayName\":\"Wizard Rod\"", json);
     }
 
     [Fact]
@@ -212,6 +244,14 @@ public sealed class TournamentRestIntegrationTests
                         completed_at TEXT NULL
                     );
                     INSERT INTO tournaments(name) VALUES ('Existing Tournament');
+
+                    -- Simulate the table shape created by the previous app version.
+                    CREATE TABLE tournament_rest_entrants (
+                        tournament_entry_id INTEGER PRIMARY KEY,
+                        external_username TEXT NOT NULL,
+                        platform TEXT NOT NULL,
+                        combo TEXT NULL
+                    );
                     """,
                     connection);
                 await command.ExecuteNonQueryAsync();
@@ -238,6 +278,17 @@ public sealed class TournamentRestIntegrationTests
 
             Assert.Contains("should_post_rest_updates", columns);
             Assert.Contains("external_tournament_id", columns);
+
+            var entrantColumns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            await using (var entrantInfo = new SqliteCommand("PRAGMA table_info(tournament_rest_entrants);", verifyConnection))
+            await using (var entrantReader = await entrantInfo.ExecuteReaderAsync())
+            {
+                while (await entrantReader.ReadAsync())
+                    entrantColumns.Add(entrantReader.GetString(entrantReader.GetOrdinal("name")));
+            }
+            Assert.Contains("combo", entrantColumns);
+            Assert.Contains("display_name", entrantColumns);
+
             Assert.Equal("Existing Tournament", await new SqliteCommand(
                 "SELECT name FROM tournaments WHERE id = 1;", verifyConnection).ExecuteScalarAsync());
 

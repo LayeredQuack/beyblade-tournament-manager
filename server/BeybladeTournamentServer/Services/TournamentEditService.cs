@@ -201,9 +201,10 @@ public sealed class TournamentEditService
       int playerId;
       await using (var entryCmd = new SqliteCommand(
           """
-          SELECT te.is_dropped, te.player_id, p.display_name
+          SELECT te.is_dropped, te.player_id, COALESCE(tre.display_name, p.display_name)
           FROM tournament_entries te
           JOIN players p ON p.id = te.player_id
+          LEFT JOIN tournament_rest_entrants tre ON tre.tournament_entry_id = te.id
           WHERE te.id = @entryId AND te.tournament_id = @tournamentId
           LIMIT 1;
           """,
@@ -580,9 +581,10 @@ public sealed class TournamentEditService
 
       await using var nameCmd = new SqliteCommand(
           """
-          SELECT p.display_name
+          SELECT COALESCE(tre.display_name, p.display_name)
           FROM tournament_entries te
           JOIN players p ON p.id = te.player_id
+          LEFT JOIN tournament_rest_entrants tre ON tre.tournament_entry_id = te.id
           WHERE te.id = @entryId
           LIMIT 1;
           """,

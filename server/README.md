@@ -288,3 +288,7 @@ dotnet run --project server/BeybladeTournamentServer/BeybladeTournamentServer.cs
 ```
 
 From the repository root, `npm start` performs the required build order: it builds the C# server first (regenerating the TypeScript socket contracts), builds Angular into `server/www`, and then starts the server. If running the steps manually, build the server before `npm run client:build`.
+
+### QuackStudio-created tournament entrants
+
+The shared `BeybladeStream.Contracts` `CreateTournamentRequest` accepts each entrant's `username`, `platform`, full `combo`, and optional `displayName`. QuackStudio sends the full submitted combo unchanged and derives `displayName` from the part before the Beyblade X ratchet token (for example, `Wizard Rod 5-70 Ball` becomes `Wizard Rod`). The full combo and the display name are stored on the individual tournament entry, so a later submission from the same chatter does not rename entries in an older tournament. The REST integration contract package is version `1.1.0`.

@@ -127,10 +127,13 @@ public sealed class TournamentLifecycleService
         throw new ArgumentException($"Duplicate entrant '{username}' on platform '{platform}'.");
 
       var playerKey = CreateRestPlayerKey(username, platform);
-      var displayName = SanitizeRestDisplayName($"{username}-{platform}");
+      var combo = string.IsNullOrWhiteSpace(entrant.Combo) ? null : entrant.Combo.Trim();
+      var requestedDisplayName = !string.IsNullOrWhiteSpace(entrant.DisplayName)
+          ? entrant.DisplayName.Trim()
+          : ExtractBladeDisplayName(combo) ?? $"{username}-{platform}";
+      var displayName = SanitizeRestDisplayName(requestedDisplayName);
       setupPlayers.Add(new TournamentSetupPlayer(playerKey, displayName));
-      restEntrants.Add(new RestEntrantMetadata(playerKey, username, platform,
-          string.IsNullOrWhiteSpace(entrant.Combo) ? null : entrant.Combo.Trim()));
+      restEntrants.Add(new RestEntrantMetadata(playerKey, username, platform, combo, displayName));
     }
 
     var startRequest = new StartTournamentRequestPayload(
@@ -317,8 +320,9 @@ public sealed class TournamentLifecycleService
         {
           await using var metadataCmd = new SqliteCommand(
               """
-              INSERT INTO tournament_rest_entrants (tournament_entry_id, external_username, platform, combo)
-              VALUES (@entryId, @username, @platform, @combo);
+              INSERT INTO tournament_rest_entrants (
+                  tournament_entry_id, external_username, platform, combo, display_name)
+              VALUES (@entryId, @username, @platform, @combo, @displayName);
               """,
               connection,
               tx);
@@ -326,6 +330,7 @@ public sealed class TournamentLifecycleService
           metadataCmd.Parameters.AddWithValue("@username", entrantMetadata.Username);
           metadataCmd.Parameters.AddWithValue("@platform", entrantMetadata.Platform);
           metadataCmd.Parameters.AddWithValue("@combo", (object?)entrantMetadata.Combo ?? DBNull.Value);
+          metadataCmd.Parameters.AddWithValue("@displayName", entrantMetadata.DisplayName);
           await metadataCmd.ExecuteNonQueryAsync(cancellationToken);
         }
       }
@@ -369,10 +374,29 @@ public sealed class TournamentLifecycleService
     return $"rest-{hash[..24]}";
   }
 
+  private static string? ExtractBladeDisplayName(string? combo)
+  {
+    if (string.IsNullOrWhiteSpace(combo))
+      return null;
+
+    var normalized = combo.Trim();
+    // Beyblade X combos use Blade + Ratchet (for example, "Wizard Rod 5-70") + Bit.
+    // The ratchet token is the reliable boundary because blade names can contain spaces.
+    var ratchet = Regex.Match(
+        normalized,
+        @"(?<![A-Za-z0-9])\d{1,2}-\d{2}(?![A-Za-z0-9])",
+        RegexOptions.CultureInvariant);
+    var bladeName = ratchet.Success ? normalized[..ratchet.Index] : normalized;
+    bladeName = bladeName.Trim().TrimEnd('/', '|', ',', ';', '-', ':').Trim();
+    return string.IsNullOrWhiteSpace(bladeName) ? null : bladeName;
+  }
+
   private static string SanitizeRestDisplayName(string value)
   {
     var sanitized = new string(value.Select(character =>
-        char.IsLetterOrDigit(character) || " _.-".Contains(character) ? character : '_').ToArray());
+        char.IsAsciiLetterOrDigit(character) || " _.-".Contains(character) ? character : '_').ToArray()).Trim();
+    if (string.IsNullOrWhiteSpace(sanitized))
+      sanitized = "Unknown Blader";
     return sanitized.Length <= MaxDisplayNameLength
         ? sanitized
         : sanitized[..MaxDisplayNameLength];
@@ -382,7 +406,8 @@ public sealed class TournamentLifecycleService
       string PlayerKey,
       string Username,
       string Platform,
-      string? Combo);
+      string? Combo,
+      string DisplayName);
 
   private sealed record RestTournamentCreationMetadata(
       string ExternalTournamentId,

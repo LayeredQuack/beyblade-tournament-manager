@@ -330,6 +330,7 @@ public class DatabaseInitializer
                 external_username TEXT NOT NULL,
                 platform TEXT NOT NULL,
                 combo TEXT NULL,
+                display_name TEXT NULL,
                 FOREIGN KEY (tournament_entry_id) REFERENCES tournament_entries(id) ON DELETE CASCADE
             );
 
@@ -351,5 +352,22 @@ public class DatabaseInitializer
 
         await using var schemaCommand = new SqliteCommand(integrationSchemaSql, connection);
         await schemaCommand.ExecuteNonQueryAsync(cancellationToken);
+
+        // Existing databases already have tournament_rest_entrants without display_name.
+        var entrantColumns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        await using (var infoCmd = new SqliteCommand("PRAGMA table_info(tournament_rest_entrants);", connection))
+        await using (var reader = await infoCmd.ExecuteReaderAsync(cancellationToken))
+        {
+            while (await reader.ReadAsync(cancellationToken))
+                entrantColumns.Add(reader.GetString(reader.GetOrdinal("name")));
+        }
+
+        if (!entrantColumns.Contains("display_name"))
+        {
+            await using var alterCmd = new SqliteCommand(
+                "ALTER TABLE tournament_rest_entrants ADD COLUMN display_name TEXT NULL;",
+                connection);
+            await alterCmd.ExecuteNonQueryAsync(cancellationToken);
+        }
     }
 }

@@ -13,7 +13,8 @@ public sealed record CreateTournamentRequest(
 public sealed record TournamentEntrant(
     string Username,
     string Platform,
-    string? Combo = null);
+    string? Combo = null,
+    string? DisplayName = null);
 
 public sealed record CreateTournamentResponse(
     string ExternalTournamentId,

@@ -93,11 +93,13 @@ public sealed class TournamentQueryService
                t.completed_at, t.include_third_place_match,
                COALESCE(
                    (
-                       SELECT champion.display_name
+                       SELECT COALESCE(champion_rest.display_name, champion.display_name)
                        FROM matches final_match
                        JOIN tournament_entries champion_entry
                          ON champion_entry.id = final_match.winner_entry_id
                        JOIN players champion ON champion.id = champion_entry.player_id
+                       LEFT JOIN tournament_rest_entrants champion_rest
+                         ON champion_rest.tournament_entry_id = champion_entry.id
                        WHERE final_match.tournament_id = t.id
                          AND final_match.stage = 'TopCut'
                          AND final_match.is_completed = 1
@@ -111,9 +113,11 @@ public sealed class TournamentQueryService
                        LIMIT 1
                    ),
                    (
-                       SELECT standings_player.display_name
+                       SELECT COALESCE(standings_rest.display_name, standings_player.display_name)
                        FROM tournament_entries standings_entry
                        JOIN players standings_player ON standings_player.id = standings_entry.player_id
+                       LEFT JOIN tournament_rest_entrants standings_rest
+                         ON standings_rest.tournament_entry_id = standings_entry.id
                        WHERE standings_entry.tournament_id = t.id
                        ORDER BY {TournamentStandingsOrder.Sql}
                        LIMIT 1
@@ -248,7 +252,7 @@ public sealed class TournamentQueryService
                 te.id,
                 te.player_id,
                 p.username,
-                p.display_name,
+                COALESCE(tre.display_name, p.display_name) AS display_name,
                 te.seed,
                 te.is_eliminated,
                 te.is_dropped,

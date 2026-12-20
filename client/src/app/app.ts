@@ -1,10 +1,11 @@
 import { DOCUMENT } from '@angular/common';
-import { Component, inject, OnInit, signal } from '@angular/core';
-import { toSignal } from '@angular/core/rxjs-interop';
+import { Component, DestroyRef, inject, OnInit, signal } from '@angular/core';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { NgbDropdownModule, NgbNavModule } from '@ng-bootstrap/ng-bootstrap';
 import { SocketMessageTypes } from '../generated/socket-message';
 import { ConnectionStatus, WebSocketService } from '../services/web-socket.service';
+import { RestTargetSettingsService } from '../services/rest-target-settings.service';
 
 interface NavTab {
   id: string;
@@ -22,6 +23,8 @@ interface NavTab {
 export class App implements OnInit {
   private readonly ws = inject(WebSocketService);
   private readonly document = inject(DOCUMENT);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly restTargetSettings = inject(RestTargetSettingsService);
 
   private readonly availableSilhouettes = [
     'assets/beyblade-silhouettes/draciel-g.png',
@@ -35,6 +38,11 @@ export class App implements OnInit {
   protected readonly settingsAnimation = signal<'open' | 'close' | ''>('');
   protected readonly theme = signal<'dark' | 'light'>('dark');
   protected readonly backgroundSilhouette = signal('assets/beyblade-silhouettes/draciel-g.png');
+  protected readonly settingsModalOpen = signal(false);
+  protected readonly restTargetIpDraft = signal('localhost');
+  protected readonly restTargetPortDraft = signal('9001');
+  protected readonly restTargetStatus = signal<'saved' | 'syncing' | 'synced'>('saved');
+  protected readonly settingsError = signal('');
 
   protected readonly tabs: NavTab[] = [
     { id: 'bracket', label: 'Bracket Page', path: '/bracket' },
@@ -51,6 +59,49 @@ export class App implements OnInit {
   protected onSettingsOpenChange(isOpen: boolean): void {
     this.settingsAnimation.set(isOpen ? 'open' : 'close');
     setTimeout(() => this.settingsAnimation.set(''), 360);
+  }
+
+  protected openRestTargetSettings(): void {
+    this.restTargetIpDraft.set(this.restTargetSettings.ip());
+    this.restTargetPortDraft.set(String(this.restTargetSettings.port()));
+    this.settingsError.set('');
+    this.settingsModalOpen.set(true);
+  }
+
+  protected closeRestTargetSettings(): void {
+    this.settingsModalOpen.set(false);
+    this.settingsError.set('');
+  }
+
+  protected onRestTargetIpInput(event: Event): void {
+    this.restTargetIpDraft.set((event.target as HTMLInputElement).value);
+  }
+
+  protected onRestTargetPortInput(event: Event): void {
+    this.restTargetPortDraft.set((event.target as HTMLInputElement).value);
+  }
+
+  protected saveRestTargetSettings(): void {
+    try {
+      const settings = this.restTargetSettings.save(this.restTargetIpDraft(), this.restTargetPortDraft());
+      this.settingsError.set('');
+      this.settingsModalOpen.set(false);
+      this.restTargetStatus.set(this.wsStatus() === 'connected' ? 'syncing' : 'saved');
+      if (this.wsStatus() === 'connected') {
+        this.sendRestTargetSettings(settings.ip, settings.port);
+      }
+    } catch (error) {
+      this.settingsError.set(error instanceof Error ? error.message : 'Could not save REST target settings.');
+    }
+  }
+
+  private sendRestTargetSettings(ip = this.restTargetSettings.ip(), port = this.restTargetSettings.port()): void {
+    this.restTargetStatus.set('syncing');
+    this.ws.sendJson({
+      type: SocketMessageTypes.setRestTarget,
+      requestId: null,
+      payload: { ip, port }
+    });
   }
 
   protected setTheme(theme: 'dark' | 'light'): void {
@@ -91,17 +142,33 @@ export class App implements OnInit {
     this.selectBackgroundSilhouette();
 
     this.ws.messages$
+      .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((raw) => {
         try {
           const message = JSON.parse(raw) as {
             type?: string;
-            payload?: { version?: string };
+            payload?: { version?: string; ip?: string; port?: number };
           };
           if (message.type === SocketMessageTypes.serverVersion && message.payload?.version) {
             this.serverVersion.set(message.payload.version);
+          } else if (message.type === SocketMessageTypes.restTargetUpdated &&
+              message.payload &&
+              typeof message.payload.ip === 'string' &&
+              typeof message.payload.port === 'number' &&
+              Number.isInteger(message.payload.port)) {
+            this.restTargetSettings.applyServerSettings(message.payload.ip, message.payload.port);
+            this.restTargetStatus.set('synced');
           }
         } catch {
           // Other socket consumers own their message parsing and validation.
+        }
+      });
+
+    this.ws.status$
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((status) => {
+        if (status === 'connected' && this.restTargetSettings.hasStoredOverride()) {
+          this.sendRestTargetSettings();
         }
       });
 

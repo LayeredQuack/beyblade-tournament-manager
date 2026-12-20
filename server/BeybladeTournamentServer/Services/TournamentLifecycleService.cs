@@ -1,4 +1,7 @@
 using System.Text.RegularExpressions;
+using System.Security.Cryptography;
+using System.Text;
+using BeybladeStream.Contracts;
 using BeybladeTournamentServer.SocketMessage;
 using BeybladeTournamentServer.TournamentLogic;
 using Microsoft.Data.Sqlite;
@@ -8,6 +11,7 @@ namespace BeybladeTournamentServer.Services;
 public sealed class TournamentLifecycleService
 {
   private const int MaxNameLength = 32;
+  private const int MaxDisplayNameLength = 150;
   private static readonly Regex UsernameRegex = new("^[a-z0-9_.-]+$", RegexOptions.Compiled);
   private static readonly Regex DisplayNameRegex = new("^[A-Za-z0-9 _.-]+$", RegexOptions.Compiled);
 
@@ -59,9 +63,9 @@ public sealed class TournamentLifecycleService
         ? fallbackUsername
         : rawDisplayName.Trim();
 
-    if (candidate.Length > MaxNameLength)
+    if (candidate.Length > MaxDisplayNameLength)
     {
-      throw new ArgumentException($"Display name '{candidate}' exceeds {MaxNameLength} characters.");
+      throw new ArgumentException($"Display name '{candidate}' exceeds {MaxDisplayNameLength} characters.");
     }
 
     if (!DisplayNameRegex.IsMatch(candidate))
@@ -73,9 +77,79 @@ public sealed class TournamentLifecycleService
     return candidate;
   }
 
-  public async Task<CreatedTournamentResult> CreateTournamentAsync(
+  public Task<CreatedTournamentResult> CreateTournamentAsync(
       StartTournamentRequestPayload request,
+      CancellationToken cancellationToken = default) =>
+      CreateTournamentCoreAsync(request, restMetadata: null, cancellationToken);
+
+  public async Task<long?> FindByExternalTournamentIdAsync(
+      string externalTournamentId,
       CancellationToken cancellationToken = default)
+  {
+    await using var connection = await _db.OpenConnectionAsync(cancellationToken);
+    await using var command = new SqliteCommand(
+        "SELECT id FROM tournaments WHERE external_tournament_id = @externalTournamentId LIMIT 1;",
+        connection);
+    command.Parameters.AddWithValue("@externalTournamentId", externalTournamentId.Trim());
+    var value = await command.ExecuteScalarAsync(cancellationToken);
+    return value is null or DBNull ? null : Convert.ToInt64(value);
+  }
+
+  public Task<CreatedTournamentResult> CreateTournamentFromRestAsync(
+      CreateTournamentRequest request,
+      CancellationToken cancellationToken = default)
+  {
+    ArgumentNullException.ThrowIfNull(request);
+    var externalTournamentId = (request.ExternalTournamentId ?? string.Empty).Trim();
+    if (externalTournamentId.Length is 0 or > 128)
+      throw new ArgumentException("External tournament ID is required and must be 128 characters or fewer.");
+    if (request.Players is null || request.Players.Count < 2 || request.Players.Count > 128)
+      throw new ArgumentException("REST tournaments require between 2 and 128 players.");
+
+    var seenIdentities = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    var setupPlayers = new List<TournamentSetupPlayer>(request.Players.Count);
+    var restEntrants = new List<RestEntrantMetadata>(request.Players.Count);
+
+    foreach (var entrant in request.Players)
+    {
+      if (entrant is null || string.IsNullOrWhiteSpace(entrant.Username) || string.IsNullOrWhiteSpace(entrant.Platform))
+        throw new ArgumentException("Every tournament entrant requires a username and platform.");
+
+      var username = entrant.Username.Trim();
+      var platform = entrant.Platform.Trim().ToLowerInvariant();
+      if (username.Length > 100 || platform.Length > 50 || (entrant.Combo?.Length ?? 0) > 500)
+        throw new ArgumentException("Entrant username, platform, or combo exceeds the supported length.");
+      if (!Regex.IsMatch(platform, "^[a-z0-9_.-]+$", RegexOptions.CultureInvariant))
+        throw new ArgumentException($"Platform '{platform}' contains unsupported characters.");
+
+      var identity = $"{platform}\0{username}";
+      if (!seenIdentities.Add(identity))
+        throw new ArgumentException($"Duplicate entrant '{username}' on platform '{platform}'.");
+
+      var playerKey = CreateRestPlayerKey(username, platform);
+      var displayName = SanitizeRestDisplayName($"{username}-{platform}");
+      setupPlayers.Add(new TournamentSetupPlayer(playerKey, displayName));
+      restEntrants.Add(new RestEntrantMetadata(playerKey, username, platform,
+          string.IsNullOrWhiteSpace(entrant.Combo) ? null : entrant.Combo.Trim()));
+    }
+
+    var startRequest = new StartTournamentRequestPayload(
+        Name: request.Name,
+        SwissRoundsTotal: 0,
+        TopCutSize: setupPlayers.Count,
+        Players: setupPlayers,
+        IncludeThirdPlaceMatch: request.IncludeThirdPlaceMatch);
+
+    return CreateTournamentCoreAsync(
+        startRequest,
+        new RestTournamentCreationMetadata(externalTournamentId, restEntrants),
+        cancellationToken);
+  }
+
+  private async Task<CreatedTournamentResult> CreateTournamentCoreAsync(
+      StartTournamentRequestPayload request,
+      RestTournamentCreationMetadata? restMetadata,
+      CancellationToken cancellationToken)
   {
     var tournamentName = (request.Name ?? string.Empty).Trim();
     if (string.IsNullOrEmpty(tournamentName))
@@ -107,6 +181,10 @@ public sealed class TournamentLifecycleService
     {
       var uniquePlayerIds = new List<int>(normalizedRequest.Players.Count);
       var seenPlayerIds = new HashSet<int>();
+      var restEntrantsByPlayerKey = restMetadata?.Entrants.ToDictionary(
+          entrant => entrant.PlayerKey, StringComparer.OrdinalIgnoreCase)
+          ?? new Dictionary<string, RestEntrantMetadata>(StringComparer.OrdinalIgnoreCase);
+      var restMetadataByPlayerId = new Dictionary<int, RestEntrantMetadata>();
 
       foreach (var draft in normalizedRequest.Players)
       {
@@ -165,6 +243,11 @@ public sealed class TournamentLifecycleService
           await ensureStatsCmd.ExecuteNonQueryAsync(cancellationToken);
         }
 
+        if (restEntrantsByPlayerKey.TryGetValue(username, out var restEntrant))
+        {
+          restMetadataByPlayerId[playerId] = restEntrant;
+        }
+
         if (seenPlayerIds.Add(playerId))
         {
           uniquePlayerIds.Add(playerId);
@@ -183,8 +266,12 @@ public sealed class TournamentLifecycleService
       long tournamentId;
       await using (var insertTournamentCmd = new SqliteCommand(
           """
-          INSERT INTO tournaments (name, status, swiss_rounds_total, current_round, top_cut_size, include_third_place_match)
-          VALUES (@name, @status, @swissRounds, 1, @topCutSize, @includeThirdPlaceMatch);
+          INSERT INTO tournaments (
+              name, status, swiss_rounds_total, current_round, top_cut_size,
+              include_third_place_match, should_post_rest_updates, external_tournament_id)
+          VALUES (
+              @name, @status, @swissRounds, 1, @topCutSize,
+              @includeThirdPlaceMatch, @shouldPostRestUpdates, @externalTournamentId);
           SELECT last_insert_rowid();
           """,
           connection,
@@ -197,6 +284,9 @@ public sealed class TournamentLifecycleService
         insertTournamentCmd.Parameters.AddWithValue(
             "@includeThirdPlaceMatch",
             format.IncludeThirdPlaceMatch ? 1 : 0);
+        insertTournamentCmd.Parameters.AddWithValue("@shouldPostRestUpdates", restMetadata is null ? 0 : 1);
+        insertTournamentCmd.Parameters.AddWithValue(
+            "@externalTournamentId", (object?)restMetadata?.ExternalTournamentId ?? DBNull.Value);
 
         var insertedTournamentId = await insertTournamentCmd.ExecuteScalarAsync(cancellationToken);
         tournamentId = Convert.ToInt64(insertedTournamentId);
@@ -222,6 +312,22 @@ public sealed class TournamentLifecycleService
 
         var insertedEntryId = Convert.ToInt64(await insertEntryCmd.ExecuteScalarAsync(cancellationToken));
         seededEntries.Add((insertedEntryId, seed));
+
+        if (restMetadataByPlayerId.TryGetValue(playerId, out var entrantMetadata))
+        {
+          await using var metadataCmd = new SqliteCommand(
+              """
+              INSERT INTO tournament_rest_entrants (tournament_entry_id, external_username, platform, combo)
+              VALUES (@entryId, @username, @platform, @combo);
+              """,
+              connection,
+              tx);
+          metadataCmd.Parameters.AddWithValue("@entryId", insertedEntryId);
+          metadataCmd.Parameters.AddWithValue("@username", entrantMetadata.Username);
+          metadataCmd.Parameters.AddWithValue("@platform", entrantMetadata.Platform);
+          metadataCmd.Parameters.AddWithValue("@combo", (object?)entrantMetadata.Combo ?? DBNull.Value);
+          await metadataCmd.ExecuteNonQueryAsync(cancellationToken);
+        }
       }
 
       var plannedMatches = GenerateOpeningRound(seededEntries, format.StartMode);
@@ -245,7 +351,8 @@ public sealed class TournamentLifecycleService
           tournamentName,
           format.SwissRounds,
           format.TopCutSize,
-          uniquePlayerIds.Count);
+          uniquePlayerIds.Count,
+          ShouldPostRestUpdates: restMetadata is not null);
     }
     catch
     {
@@ -253,6 +360,33 @@ public sealed class TournamentLifecycleService
       throw;
     }
   }
+
+
+  private static string CreateRestPlayerKey(string username, string platform)
+  {
+    var identity = $"{platform.Trim().ToLowerInvariant()}\0{username.Trim().ToLowerInvariant()}";
+    var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(identity))).ToLowerInvariant();
+    return $"rest-{hash[..24]}";
+  }
+
+  private static string SanitizeRestDisplayName(string value)
+  {
+    var sanitized = new string(value.Select(character =>
+        char.IsLetterOrDigit(character) || " _.-".Contains(character) ? character : '_').ToArray());
+    return sanitized.Length <= MaxDisplayNameLength
+        ? sanitized
+        : sanitized[..MaxDisplayNameLength];
+  }
+
+  private sealed record RestEntrantMetadata(
+      string PlayerKey,
+      string Username,
+      string Platform,
+      string? Combo);
+
+  private sealed record RestTournamentCreationMetadata(
+      string ExternalTournamentId,
+      IReadOnlyList<RestEntrantMetadata> Entrants);
 
   private IReadOnlyList<PlannedMatch> GenerateOpeningRound(
       IReadOnlyList<(long EntryId, int Seed)> seededEntries,

@@ -145,3 +145,5 @@ public sealed record SwapTournamentPlayerRequestPayload(
     long EntryId,
     string Username,
     string DisplayName);
+/// <summary>Payload for: set-rest-target</summary>
+public sealed record SetRestTargetRequestPayload(string Ip, int Port);

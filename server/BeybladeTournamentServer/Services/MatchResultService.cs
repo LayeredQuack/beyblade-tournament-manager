@@ -156,6 +156,16 @@ public sealed class MatchResultService
       var p2Id = player2EntryId.Value;
       var isKnockout = !string.Equals(stage, MatchStageValues.Swiss, StringComparison.OrdinalIgnoreCase);
 
+      // Once a completed REST-linked round has entered the notification outbox, its
+      // winner list is immutable from QuackStudio's point of view. Reject corrections
+      // rather than leaving previously awarded currency inconsistent with this bracket.
+      if (wasCompleted && isKnockout && await HasQueuedRestRoundWinnersAsync(
+              connection, tx, request.TournamentId, roundNumber, cancellationToken))
+      {
+        throw new InvalidOperationException(
+            "This result cannot be corrected because the round winner rewards have already been queued for QuackStudio.");
+      }
+
       // Knockout matches are correction-safe only until a later bracket round has been
       // generated. Once downstream matches exist, their participants and results depend
       // on this winner; changing the source result would leave the bracket inconsistent.
@@ -400,6 +410,21 @@ public sealed class MatchResultService
     cmd.Parameters.AddWithValue("@oneLost", delta.FinishesLost.One);
     cmd.Parameters.AddWithValue("@playerId", playerId);
     await cmd.ExecuteNonQueryAsync(cancellationToken);
+  }
+
+  private static async Task<bool> HasQueuedRestRoundWinnersAsync(
+      SqliteConnection connection,
+      SqliteTransaction tx,
+      long tournamentId,
+      int roundNumber,
+      CancellationToken cancellationToken)
+  {
+    await using var command = new SqliteCommand(
+        "SELECT EXISTS (SELECT 1 FROM rest_notification_outbox WHERE event_key = @eventKey);",
+        connection,
+        tx);
+    command.Parameters.AddWithValue("@eventKey", $"round-winners:{tournamentId}:{roundNumber}");
+    return Convert.ToInt32(await command.ExecuteScalarAsync(cancellationToken)) != 0;
   }
 
   private static async Task<bool> HasDownstreamKnockoutMatchesAsync(

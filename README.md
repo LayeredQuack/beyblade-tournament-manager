@@ -2,7 +2,7 @@
 
 A local **Beyblade X** tournament runner. One browser, one ASP.NET process, and one SQLite file are enough to register a roster, pair Swiss rounds, record scores (including 3/2/1-point finishes), and play a single-elimination top cut.
 
-There is no REST tournament API. The Angular SPA is static files; every command and snapshot travels as JSON over a WebSocket at `/ws`. The server is the system of record for pairings, standings, and persistence.
+The Angular SPA is served by the ASP.NET server; operator commands and live snapshots use JSON over the WebSocket at `/ws`. REST allows external tools to create tournaments, and Tournament Manager reports round winners and upcoming matchups to a configured integration service. QuackStudio is one proprietary integration and is not included in this repository. The server remains the system of record for pairings, results, and tournament persistence.
 
 | Layer | Stack | Responsibility |
 | --- | --- | --- |
@@ -10,7 +10,7 @@ There is no REST tournament API. The Angular SPA is static files; every command 
 | **Server** | ASP.NET Core on .NET 10 (`BeybladeTournamentServer`) | Tournament rules, SQLite, `/ws` protocol, hosts the built SPA |
 | **Database** | SQLite (`beyblade.db`) | Players, tournaments, entries, matches, lifetime stats |
 
-The production Angular build lands in `server/www`. The .NET host serves `server/www/browser` with SPA fallback, so a single process on port **5000** is the full app.
+The production Angular build lands in `server/www`. The .NET host serves `server/www/browser` with SPA fallback, so a single process on port **5001** is the full app.
 
 See [client/README.md](client/README.md) for pages and components, and [server/README.md](server/README.md) for C# services.
 
@@ -111,6 +111,7 @@ bb_t_m/
 │   ├── src/services/                  WebSocket, tournament facade, player directory
 │   └── src/generated/socket-message/  TypeScript contracts (generated)
 ├── server/
+│   ├── BeybladeStream.Contracts/     reusable REST DTOs and NuGet package
 │   ├── BeybladeTournamentServer/      runnable host
 │   │   ├── Program.cs                 /ws + static files
 │   │   ├── Data/                      SQLite schema
@@ -136,7 +137,7 @@ Every frame is a `SocketEnvelope<T>` serialized with **camelCase** names:
 
 `type` selects the handler. `requestId` is optional and echoed on the reply so a client can correlate in-flight calls. `payload` is the message-specific record.
 
-The client always opens `ws(s)://{page host}/ws`. When the SPA is served by .NET that is port 5000. When `ng serve` is used, `client/proxy.conf.json` upgrades `/ws` to `http://127.0.0.1:5000`. `WebSocketService` reconnects every 3 seconds after a drop.
+The client always opens `ws(s)://{page host}/ws`. When the SPA is served by .NET that is port 5001. When `ng serve` is used, `client/proxy.conf.json` upgrades `/ws` to `http://127.0.0.1:5001`. `WebSocketService` reconnects every 3 seconds after a drop.
 
 ### Implemented exchange
 
@@ -248,14 +249,14 @@ Prerequisites: **Node.js 20+** and the **.NET 10 SDK**.
 
 ```bash
 npm run client:install
-npm start                 # server build/socket generation → ng build → server on :5000
+npm start                 # server build/socket generation → ng build → server on :5001
 ```
 
-Open **http://localhost:5000**.
+Open **http://localhost:5001**.
 
-Live reload uses two processes: `npm run server:run` (API + `/ws` on :5000) and `npm run client:start` (`ng serve` on :4200, proxies `/ws`). Root `package.json` also defines `client:build`, `client:watch`, `server:build`, and `build`. The root `build` and `start` scripts build the C# server first so the generated TypeScript socket contracts are current before Angular compiles.
+Live reload uses two processes: `npm run server:run` (API + `/ws` on :5001) and `npm run client:start` (`ng serve` on :4200, proxies `/ws`). Root `package.json` also defines `client:build`, `client:watch`, `server:build`, and `build`. The root `build` and `start` scripts build the C# server first so the generated TypeScript socket contracts are current before Angular compiles.
 
-Working directory matters for the server: `Angular:BuildPath` is `../www/browser` and SQLite is relative to CWD. `dotnet run --project … --no-launch-profile` uses the csproj directory, which is what you want. The `http` launch profile still lists port 5080; root scripts pass `--no-launch-profile` so only **5000** is used.
+Working directory matters for the server: `Angular:BuildPath` is `../www/browser` and SQLite is relative to CWD. `dotnet run --project … --no-launch-profile` uses the csproj directory, which is what you want. The `http` launch profile and root scripts both use **5001**.
 
 
 ## Round progression refactor notes
@@ -269,3 +270,7 @@ Working directory matters for the server: `Angular:BuildPath` is `../www/browser
 - A server tournament-logic test project covers Swiss byes/rematch fallback, bracket seeding, third-place pairing, and dropped-side bye handling.
 
 Run client tests from `client/` with `npm test`. Run server tests from `server/` with `dotnet test BeybladeTournamentServer.sln`.
+
+## REST integration
+
+Tournament creation and outbound REST notifications are documented in [`docs/REST-INTEGRATION.md`](docs/REST-INTEGRATION.md). Reusable REST request/response records live in `server/BeybladeStream.Contracts`. Developers building their own Tournament Manager integrations can reference the project or package it as NuGet; QuackStudio is a separate proprietary application and is not included in this repository.

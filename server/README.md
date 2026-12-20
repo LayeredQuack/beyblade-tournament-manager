@@ -2,7 +2,7 @@
 
 `BeybladeTournamentServer` is the system of record. It accepts JSON WebSocket messages on **`/ws`**, applies Swiss pairing and single-elimination rules, writes SQLite, and serves the compiled Angular SPA from `www/browser`.
 
-HTTP is static files and SPA fallback only. Tournament commands do not go through controllers — `Endpoints/` is empty. CORS is wide open (`AllowAnyOrigin`) so `ng serve` on :4200 can reach `/ws` during development; in the hosted layout the SPA and socket share origin.
+HTTP serves static files and the SPA, plus the REST integration routes `/CreateTournament`, `/api/tournaments/{id}`, and the outbound notification client. Tournament commands in the UI still use `/ws`. CORS is wide open (`AllowAnyOrigin`) so `ng serve` on :4200 can reach the server during development; in the hosted layout the SPA and socket share origin.
 
 Target framework `net10.0`. Runtime packages that matter: `Microsoft.Data.Sqlite`. Also referenced but unused in `Program.cs`: Swashbuckle, `MySqlConnector`, `System.IO.Abstractions`.
 
@@ -17,9 +17,11 @@ Composition root:
 - Registers every service below as a **singleton**.
 - Runs `DatabaseInitializer.InitializeAsync` before accepting traffic.
 - Enables CORS and WebSockets.
+- Maps `POST /CreateTournament` for REST-created single-elimination events and `GET /api/tournaments/{id}` for read-back.
+- Runs a SQLite-backed REST outbox which posts completed Top Cut rewards to `/roundWinners` and upcoming matchups to `/api/tournament/matchups` at the configured REST TARGET.
 - Maps `/ws`: accept, read text frames, `HandleTextMessageAsync`, reply on the **same** socket. There is no connection registry, so other browsers are not notified when one client records a result. Binary frames are logged and ignored.
 - Serves `Angular:BuildPath` (`../www/browser` relative to CWD) with default files, static files, and `MapFallbackToFile("index.html")`. Missing folder → warning + empty directory.
-- Binds `http://0.0.0.0:{Port}` from `appsettings.json` (default **5000**).
+- Binds `http://0.0.0.0:{Port}` from `appsettings.json` (default **5001**).
 
 `HandleTextMessageAsync` deserializes a `SocketEnvelope<JsonElement>` with camelCase + case-insensitive property names, switches on `type`, and serializes a matching envelope (or `error`) back. Payload records live in `SocketMessage/`.
 
@@ -274,11 +276,12 @@ Keep new message names in `SocketMessageTypes` rather than string literals in ha
 
 `BeybladeTournamentServer/appsettings.json`:
 
-- `Port` — listen port (5000). `Program.cs` always binds `0.0.0.0`.
+- `Port` — listen port (5001). `Program.cs` always binds `0.0.0.0`.
 - `Angular:BuildPath` — static root relative to process CWD (`../www/browser`).
 - `ConnectionStrings:TournamentDb` — SQLite path (`Data Source=beyblade.db`).
+- `RestTarget:Ip` / `RestTarget:Port` — Outbound REST host and port (default `localhost:9001` from `appsettings.json`; browser SETTINGS can override at runtime).
 
-`Properties/launchSettings.json` still lists **5080** for the `http` profile. Root npm scripts use `--no-launch-profile` so only 5000 is used. Run from the csproj directory so `www` and `beyblade.db` resolve.
+`Properties/launchSettings.json` and `appsettings.json` default to port **5001**. Root npm scripts use `--no-launch-profile`. Run from the csproj directory so `www` and `beyblade.db` resolve.
 
 ```bash
 dotnet run --project server/BeybladeTournamentServer/BeybladeTournamentServer.csproj --no-launch-profile

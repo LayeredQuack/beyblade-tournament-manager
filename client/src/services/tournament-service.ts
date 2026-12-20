@@ -435,6 +435,7 @@ export class TournamentService {
             completedAt: null,
             includeThirdPlaceMatch: false,
             championName: null,
+            shouldPostRestUpdates: created.shouldPostRestUpdates,
           };
 
           this.activeTournaments.update((list) => [

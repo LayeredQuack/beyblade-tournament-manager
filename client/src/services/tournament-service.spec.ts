@@ -24,6 +24,7 @@ describe("TournamentService", () => {
       completedAt: null,
       includeThirdPlaceMatch: false,
       championName: null,
+      shouldPostRestUpdates: false,
     };
   }
 
@@ -55,6 +56,24 @@ describe("TournamentService", () => {
 
   it("should be created", () => {
     expect(service).toBeTruthy();
+  });
+
+
+  it("preserves shouldPostRestUpdates from the server's tournament-created response", () => {
+    messages.next(JSON.stringify({
+      type: SocketMessageTypes.tournamentCreated,
+      requestId: null,
+      payload: {
+        tournamentId: 17,
+        tournamentName: "REST Tournament",
+        swissRounds: 0,
+        topCutSize: 8,
+        playerCount: 8,
+        shouldPostRestUpdates: true,
+      },
+    }));
+
+    expect(service.activeTournaments()[0]?.shouldPostRestUpdates).toBe(true);
   });
 
   it("does not let a stale snapshot replace the currently selected tournament", () => {

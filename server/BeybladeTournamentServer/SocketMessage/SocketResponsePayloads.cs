@@ -46,7 +46,8 @@ public sealed record CreatedTournamentResult(
     string TournamentName,
     int SwissRounds,
     int TopCutSize,
-    int PlayerCount);
+    int PlayerCount,
+    bool ShouldPostRestUpdates);
 
 /// <summary>
 /// Payload for: tournament-state
@@ -85,3 +86,6 @@ public sealed record SocketErrorResponsePayload(
     IReadOnlyDictionary<string, IReadOnlyList<string>>? Details);
 /// <summary>Payload for the server-version message sent immediately after a client connects.</summary>
 public sealed record ServerVersionResponsePayload(string Version);
+
+/// <summary>Payload for: rest-target-updated</summary>
+public sealed record RestTargetUpdatedResponsePayload(string Ip, int Port);

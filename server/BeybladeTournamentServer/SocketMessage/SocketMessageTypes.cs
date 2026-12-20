@@ -9,6 +9,7 @@ public static class SocketMessageTypes
 {
     // Client-to-server requests.
     public const string StartTournament = "start-tournament";
+    public const string SetRestTarget = "set-rest-target";
 
     public const string GetPlayers = "get-players";
     public const string CreatePlayer = "create-player";
@@ -46,4 +47,5 @@ public static class SocketMessageTypes
     // Server-to-client error.
     public const string Error = "error";
     public const string ServerVersion = "server-version";
+    public const string RestTargetUpdated = "rest-target-updated";
 }

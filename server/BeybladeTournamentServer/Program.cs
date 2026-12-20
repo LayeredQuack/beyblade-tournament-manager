@@ -2,7 +2,9 @@ using System.Diagnostics;
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
+using BeybladeStream.Contracts;
 using BeybladeTournamentServer.Data;
+using BeybladeTournamentServer.Integration;
 using BeybladeTournamentServer.Services;
 using BeybladeTournamentServer.SocketMessage;
 using BeybladeTournamentServer.TournamentLogic;
@@ -25,6 +27,10 @@ builder.Services.AddSingleton<TournamentStoreService>();
 builder.Services.AddSingleton<PlayerDirectoryService>();
 builder.Services.AddSingleton<ProfilePictureStorage>();
 builder.Services.AddSingleton<WebSocketConnectionManager>();
+builder.Services.AddSingleton<RestTargetSettingsService>();
+builder.Services.AddSingleton<TournamentRestOutboxService>();
+builder.Services.AddHttpClient("TournamentManagerRest", client => client.Timeout = TimeSpan.FromSeconds(15));
+builder.Services.AddHostedService<RestNotificationDispatcher>();
 
 // CORS (needed while developing or if you ever host Angular separately)
 builder.Services.AddCors(options =>
@@ -40,6 +46,14 @@ var app = builder.Build();
 // ========== Initialize Database ==========
 var dbInitializer = app.Services.GetRequiredService<DatabaseInitializer>();
 await dbInitializer.InitializeAsync(app.Lifetime.ApplicationStopping);
+
+// Rebuild any missing REST notifications from persisted REST-linked tournament state.
+var startupQueryService = app.Services.GetRequiredService<TournamentQueryService>();
+var startupOutbox = app.Services.GetRequiredService<TournamentRestOutboxService>();
+foreach (var restTournament in await startupQueryService.GetRestLinkedTournamentsAsync(app.Lifetime.ApplicationStopping))
+{
+    await startupOutbox.QueueSnapshotAsync(restTournament, app.Lifetime.ApplicationStopping);
+}
 
 // ========== Middleware ==========
 app.UseCors("AllowAngularClient");
@@ -101,6 +115,88 @@ app.MapPost("/api/uploads/profile-picture", async (
     }
 }).DisableAntiforgery();
 
+// Read-back endpoint referenced by the 201 response from CreateTournament.
+app.MapGet("/api/tournaments/{tournamentId:long}", async (
+    long tournamentId,
+    TournamentQueryService queryService,
+    CancellationToken cancellationToken) =>
+{
+    if (tournamentId <= 0)
+        return Results.BadRequest(new { message = "Tournament ID must be a positive integer." });
+
+    var snapshot = await queryService.GetTournamentAsync(tournamentId, cancellationToken);
+    return snapshot is null ? Results.NotFound() : Results.Ok(snapshot);
+});
+
+// QuackStudio -> Tournament Manager: create a direct single-elimination tournament.
+app.MapPost("/CreateTournament", async (
+    CreateTournamentRequest request,
+    TournamentLifecycleService lifecycle,
+    TournamentQueryService queryService,
+    TournamentRestOutboxService restOutbox,
+    WebSocketConnectionManager connections,
+    CancellationToken cancellationToken) =>
+{
+    try
+    {
+        if (string.IsNullOrWhiteSpace(request.ExternalTournamentId))
+            return Results.BadRequest(new { message = "externalTournamentId is required." });
+
+        var existingId = await lifecycle.FindByExternalTournamentIdAsync(
+            request.ExternalTournamentId.Trim(), cancellationToken);
+        if (existingId.HasValue)
+        {
+            var existingSnapshot = await queryService.GetTournamentAsync(existingId.Value, cancellationToken);
+            if (existingSnapshot is null)
+                return Results.Conflict(new { message = "The external tournament ID is already associated with a missing tournament." });
+
+            // An idempotent retry also repairs any notifications that were not
+            // queued before a previous process interruption.
+            await restOutbox.QueueSnapshotAsync(existingSnapshot, cancellationToken);
+
+            return Results.Ok(new CreateTournamentResponse(
+                request.ExternalTournamentId.Trim(),
+                existingSnapshot.Tournament.Id,
+                existingSnapshot.Tournament.Name,
+                existingSnapshot.Tournament.PlayerCount,
+                existingSnapshot.Tournament.ShouldPostRestUpdates,
+                AlreadyExists: true));
+        }
+
+        var created = await lifecycle.CreateTournamentFromRestAsync(request, cancellationToken);
+        var snapshot = await queryService.GetTournamentAsync(created.TournamentId, cancellationToken);
+        if (snapshot is null)
+            return Results.Problem("Tournament was created but its state could not be loaded.");
+
+        await restOutbox.QueueSnapshotAsync(snapshot, cancellationToken);
+
+        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        var broadcast = SerializeEnvelope(
+            SocketMessageTypes.TournamentChanged,
+            new TournamentChangedEventPayload(TournamentChangeTypeValues.TournamentCreated, snapshot),
+            options);
+        await connections.BroadcastAsync(broadcast, cancellationToken: cancellationToken);
+
+        return Results.Created(
+            $"/api/tournaments/{created.TournamentId}",
+            new CreateTournamentResponse(
+                request.ExternalTournamentId.Trim(),
+                created.TournamentId,
+                created.TournamentName,
+                created.PlayerCount,
+                ShouldPostRestUpdates: true,
+                AlreadyExists: false));
+    }
+    catch (ArgumentException ex)
+    {
+        return Results.BadRequest(new { message = ex.Message });
+    }
+    catch (InvalidOperationException ex)
+    {
+        return Results.BadRequest(new { message = ex.Message });
+    }
+});
+
 // ========== WebSocket endpoint ==========
 app.Map("/ws", async context =>
 {
@@ -116,6 +212,8 @@ app.Map("/ws", async context =>
     var storeService = context.RequestServices.GetRequiredService<TournamentStoreService>();
     var playerDirectory = context.RequestServices.GetRequiredService<PlayerDirectoryService>();
     var connections = context.RequestServices.GetRequiredService<WebSocketConnectionManager>();
+    var restTargetSettings = context.RequestServices.GetRequiredService<RestTargetSettingsService>();
+    var restOutbox = context.RequestServices.GetRequiredService<TournamentRestOutboxService>();
     var connectionId = connections.Register(webSocket);
     var version = ReadServerVersion();
     var versionOptions = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
@@ -124,6 +222,16 @@ app.Map("/ws", async context =>
         new ServerVersionResponsePayload(version),
         versionOptions);
     await connections.SendAsync(connectionId, versionMessage, context.RequestAborted);
+
+    // Publish the effective REST destination. This comes from appsettings.json
+    // unless the browser has a saved per-user override to apply afterward.
+    var configuredRestTarget = restTargetSettings.Current;
+    var restTargetMessage = SerializeEnvelope(
+        SocketMessageTypes.RestTargetUpdated,
+        new RestTargetUpdatedResponsePayload(configuredRestTarget.Ip, configuredRestTarget.Port),
+        versionOptions);
+    await connections.SendAsync(connectionId, restTargetMessage, context.RequestAborted);
+
     var buffer = new byte[1024 * 4];
 
     try
@@ -151,6 +259,8 @@ app.Map("/ws", async context =>
                 storeService,
                 playerDirectory,
                 connections,
+                restTargetSettings,
+                restOutbox,
                 connectionId,
                 app.Logger,
                 app.Lifetime.ApplicationStopping,
@@ -218,7 +328,7 @@ app.MapFallbackToFile("index.html", new StaticFileOptions
 });
 
 // ========== Start server on configured port ==========
-int port = builder.Configuration.GetValue<int>("Port", 5000);
+int port = builder.Configuration.GetValue<int>("Port", 5001);
 app.Urls.Add($"http://0.0.0.0:{port}");
 
 await app.StartAsync();
@@ -358,6 +468,8 @@ static async Task<string> HandleTextMessageAsync(
     TournamentStoreService storeService,
     PlayerDirectoryService playerDirectory,
     WebSocketConnectionManager connections,
+    RestTargetSettingsService restTargetSettings,
+    TournamentRestOutboxService restOutbox,
     Guid connectionId,
     ILogger logger,
     CancellationToken broadcastCancellationToken,
@@ -380,6 +492,20 @@ static async Task<string> HandleTextMessageAsync(
             message,
             jsonOptions);
         requestId = envelope?.RequestId;
+
+        if (string.Equals(envelope?.Type, SocketMessageTypes.SetRestTarget, StringComparison.OrdinalIgnoreCase))
+        {
+            var request = DeserializePayload<SetRestTargetRequestPayload>(envelope, root, message, jsonOptions);
+            if (request is null)
+                return SerializeError("INVALID_PAYLOAD", "Invalid REST target settings payload.", jsonOptions, requestId);
+
+            var updated = restTargetSettings.Update(request.Ip, request.Port);
+            return SerializeEnvelope(
+                SocketMessageTypes.RestTargetUpdated,
+                new RestTargetUpdatedResponsePayload(updated.Ip, updated.Port),
+                jsonOptions,
+                requestId);
+        }
 
         if (string.Equals(envelope?.Type, SocketMessageTypes.GetPastTournaments, StringComparison.OrdinalIgnoreCase))
         {
@@ -496,6 +622,7 @@ static async Task<string> HandleTextMessageAsync(
             }
 
             var updatedSnapshot = await storeService.RecordMatchResultAsync(matchRequest, cancellationToken);
+            await restOutbox.QueueSnapshotAsync(updatedSnapshot, cancellationToken);
             var changeType = updatedSnapshot.Tournament.Status == TournamentStatusValues.Completed
                 ? TournamentChangeTypeValues.TournamentCompleted
                 : TournamentChangeTypeValues.MatchResultRecorded;
@@ -531,6 +658,7 @@ static async Task<string> HandleTextMessageAsync(
             }
 
             var updatedSnapshot = await storeService.GenerateNextRoundAsync(tournamentId, cancellationToken);
+            await restOutbox.QueueSnapshotAsync(updatedSnapshot, cancellationToken);
             var changeType = updatedSnapshot.Tournament.Status == TournamentStatusValues.TopCut
                 ? TournamentChangeTypeValues.TopCutStarted
                 : updatedSnapshot.Tournament.Status == TournamentStatusValues.Completed
@@ -564,6 +692,7 @@ static async Task<string> HandleTextMessageAsync(
             }
 
             var updatedSnapshot = await storeService.UpdateTournamentAsync(updateRequest, cancellationToken);
+            await restOutbox.QueueSnapshotAsync(updatedSnapshot, cancellationToken);
             await BroadcastTournamentChangedAsync(connections, connectionId,
                 TournamentChangeTypeValues.TournamentUpdated, updatedSnapshot, jsonOptions, broadcastCancellationToken);
 
@@ -592,6 +721,7 @@ static async Task<string> HandleTextMessageAsync(
             }
 
             var updatedSnapshot = await storeService.DropTournamentPlayerAsync(dropRequest, cancellationToken);
+            await restOutbox.QueueSnapshotAsync(updatedSnapshot, cancellationToken);
             await BroadcastTournamentChangedAsync(connections, connectionId,
                 TournamentChangeTypeValues.PlayerDropped, updatedSnapshot, jsonOptions, broadcastCancellationToken);
 
@@ -620,6 +750,7 @@ static async Task<string> HandleTextMessageAsync(
             }
 
             var updatedSnapshot = await storeService.SwapTournamentPlayerAsync(swapRequest, cancellationToken);
+            await restOutbox.QueueSnapshotAsync(updatedSnapshot, cancellationToken);
             await BroadcastTournamentChangedAsync(connections, connectionId,
                 TournamentChangeTypeValues.PlayerSwapped, updatedSnapshot, jsonOptions, broadcastCancellationToken);
 

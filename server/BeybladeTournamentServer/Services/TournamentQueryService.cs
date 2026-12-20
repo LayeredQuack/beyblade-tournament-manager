@@ -49,6 +49,28 @@ public sealed class TournamentQueryService
   }
 
 
+  public async Task<IReadOnlyList<TournamentSnapshot>> GetRestLinkedTournamentsAsync(
+      CancellationToken cancellationToken = default)
+  {
+    await using var connection = await _db.OpenConnectionAsync(cancellationToken);
+    var ids = new List<long>();
+    await using (var command = new SqliteCommand(
+        "SELECT id FROM tournaments WHERE should_post_rest_updates = 1 ORDER BY id;", connection))
+    await using (var reader = await command.ExecuteReaderAsync(cancellationToken))
+    {
+      while (await reader.ReadAsync(cancellationToken))
+        ids.Add(reader.GetInt64(0));
+    }
+
+    var snapshots = new List<TournamentSnapshot>(ids.Count);
+    foreach (var id in ids)
+    {
+      var snapshot = await GetTournamentAsync(id, cancellationToken);
+      if (snapshot is not null) snapshots.Add(snapshot);
+    }
+    return snapshots;
+  }
+
   public async Task<PastTournamentsLoadedResponsePayload> GetPastTournamentsAsync(
       GetPastTournamentsRequestPayload? request,
       CancellationToken cancellationToken = default)
@@ -96,7 +118,8 @@ public sealed class TournamentQueryService
                        ORDER BY {TournamentStandingsOrder.Sql}
                        LIMIT 1
                    )
-               ) AS champion_name
+               ) AS champion_name,
+               t.should_post_rest_updates
         FROM tournaments t
         LEFT JOIN tournament_entries te ON te.tournament_id = t.id
         WHERE t.status = @completedStatus
@@ -125,7 +148,8 @@ public sealed class TournamentQueryService
             CreatedAt: ParseTimestamp(reader.GetString(7)),
             CompletedAt: reader.IsDBNull(8) ? null : ParseTimestamp(reader.GetString(8)),
             IncludeThirdPlaceMatch: reader.GetInt32(9) != 0,
-            ChampionName: reader.IsDBNull(10) ? null : reader.GetString(10)));
+            ChampionName: reader.IsDBNull(10) ? null : reader.GetString(10),
+            ShouldPostRestUpdates: reader.GetInt32(11) != 0));
       }
     }
 
@@ -183,7 +207,8 @@ public sealed class TournamentQueryService
                 COUNT(te.id) AS player_count,
                 t.include_third_place_match,
                 t.created_at,
-                t.completed_at
+                t.completed_at,
+                t.should_post_rest_updates
             FROM tournaments t
             LEFT JOIN tournament_entries te ON te.tournament_id = t.id
             WHERE t.id = @tournamentId
@@ -207,7 +232,8 @@ public sealed class TournamentQueryService
             PlayerCount: reader.GetInt32(6),
             CreatedAt: ParseTimestamp(reader.GetString(8)),
             CompletedAt: reader.IsDBNull(9) ? null : ParseTimestamp(reader.GetString(9)),
-            IncludeThirdPlaceMatch: reader.GetInt32(7) != 0
+            IncludeThirdPlaceMatch: reader.GetInt32(7) != 0,
+            ShouldPostRestUpdates: reader.GetInt32(10) != 0
         );
       }
     }
@@ -233,9 +259,13 @@ public sealed class TournamentQueryService
                 te.points_received,
                 te.three_point_finishes,
                 te.two_point_finishes,
-                te.one_point_finishes
+                te.one_point_finishes,
+                tre.external_username,
+                tre.platform,
+                tre.combo
             FROM tournament_entries te
             JOIN players p ON te.player_id = p.id
+            LEFT JOIN tournament_rest_entrants tre ON tre.tournament_entry_id = te.id
             WHERE te.tournament_id = @tournamentId
             ORDER BY
                 {TournamentStandingsOrder.Sql};
@@ -278,7 +308,10 @@ public sealed class TournamentQueryService
             ProfilePictureUrl: null,
             Seed: seed,
             IsEliminated: isEliminated,
-            IsDropped: isDropped
+            IsDropped: isDropped,
+            ExternalUsername: reader2.IsDBNull(15) ? null : reader2.GetString(15),
+            Platform: reader2.IsDBNull(16) ? null : reader2.GetString(16),
+            Combo: reader2.IsDBNull(17) ? null : reader2.GetString(17)
         );
 
         players.Add(player);

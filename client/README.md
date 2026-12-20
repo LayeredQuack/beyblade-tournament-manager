@@ -2,7 +2,7 @@
 
 Standalone Angular SPA that is the tournament floor UI. It does not own pairings, standings, or persistence. It opens a WebSocket to `{page origin}/ws`, sends typed envelopes, and renders the `TournamentSnapshot` the server returns.
 
-The production build is written to `../server/www` (`angular.json` `outputPath`). ASP.NET serves `server/www/browser` plus `/ws`. `ng serve` is only a live-reload path; `proxy.conf.json` forwards `/ws` to port 5000.
+The production build is written to `../server/www` (`angular.json` `outputPath`). ASP.NET serves `server/www/browser` plus `/ws`. `ng serve` is only a live-reload path; `proxy.conf.json` forwards `/ws` to port 5001.
 
 Package identity in `package.json` is still `beyblade-stream-tool`. Styles are Bootstrap 5, Less, and `src/styles/tokens.less`. Unit tests run through Vitest (`@angular/build:unit-test`). Coding conventions for this tree live in `AGENTS.md` (signals, native `@if` / `@for`, no `ngClass` / `ngStyle`).
 

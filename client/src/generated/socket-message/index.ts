@@ -44,6 +44,7 @@ export type TournamentChangeTypeValuesValue = (typeof TournamentChangeTypeValues
 
 export const SocketMessageTypes = {
   startTournament: 'start-tournament',
+  setRestTarget: 'set-rest-target',
   getPlayers: 'get-players',
   createPlayer: 'create-player',
   updatePlayer: 'update-player',
@@ -68,6 +69,7 @@ export const SocketMessageTypes = {
   tournamentChanged: 'tournament-changed',
   error: 'error',
   serverVersion: 'server-version',
+  restTargetUpdated: 'rest-target-updated',
 } as const;
 
 export type SocketMessageTypesValue = (typeof SocketMessageTypes)[keyof typeof SocketMessageTypes];
@@ -196,6 +198,11 @@ export interface SwapTournamentPlayerRequestPayload {
   displayName: string;
 }
 
+export interface SetRestTargetRequestPayload {
+  ip: string;
+  port: number;
+}
+
 export interface PlayersLoadedResponsePayload {
   players: PlayerListItem[];
   totalCount: number;
@@ -224,6 +231,7 @@ export interface CreatedTournamentResult {
   swissRounds: number;
   topCutSize: number;
   playerCount: number;
+  shouldPostRestUpdates: boolean;
 }
 
 export interface TournamentStateResponsePayload {
@@ -251,6 +259,11 @@ export interface ServerVersionResponsePayload {
   version: string;
 }
 
+export interface RestTargetUpdatedResponsePayload {
+  ip: string;
+  port: number;
+}
+
 export interface TournamentSummary {
   id: number;
   name: string;
@@ -263,6 +276,7 @@ export interface TournamentSummary {
   completedAt: string | null;
   includeThirdPlaceMatch: boolean;
   championName: string | null;
+  shouldPostRestUpdates: boolean;
 }
 
 export interface TournamentPlayer {
@@ -274,6 +288,9 @@ export interface TournamentPlayer {
   seed: number;
   isEliminated: boolean;
   isDropped: boolean;
+  externalUsername: string | null;
+  platform: string | null;
+  combo: string | null;
 }
 
 export interface TournamentStanding {

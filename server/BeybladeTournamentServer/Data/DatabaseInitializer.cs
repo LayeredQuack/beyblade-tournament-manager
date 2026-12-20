@@ -36,6 +36,8 @@ public class DatabaseInitializer
                 current_round INTEGER NOT NULL DEFAULT 1,
                 top_cut_size INTEGER NOT NULL DEFAULT 8,
                 include_third_place_match INTEGER NOT NULL DEFAULT 0,
+                should_post_rest_updates INTEGER NOT NULL DEFAULT 0,
+                external_tournament_id TEXT NULL,
                 created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
                 completed_at TEXT NULL
             );
@@ -116,6 +118,7 @@ public class DatabaseInitializer
         await EnsureIsDroppedColumnAsync(connection, cancellationToken);
         await EnsureProfilePictureUrlColumnAsync(connection, cancellationToken);
         await EnsurePlayerIsDisabledColumnAsync(connection, cancellationToken);
+        await EnsureRestIntegrationSchemaAsync(connection, cancellationToken);
 
         _logger.LogInformation("SQLite tournament database initialized successfully.");
     }
@@ -285,5 +288,68 @@ public class DatabaseInitializer
                 connection);
             await alterCmd.ExecuteNonQueryAsync(cancellationToken);
         }
+    }
+
+    private static async Task EnsureRestIntegrationSchemaAsync(
+        SqliteConnection connection,
+        CancellationToken cancellationToken)
+    {
+        // Existing installations predate the REST integration. Add these columns before
+        // creating the index that references external_tournament_id.
+        var tournamentColumns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        await using (var infoCmd = new SqliteCommand("PRAGMA table_info(tournaments);", connection))
+        await using (var reader = await infoCmd.ExecuteReaderAsync(cancellationToken))
+        {
+            while (await reader.ReadAsync(cancellationToken))
+                tournamentColumns.Add(reader.GetString(reader.GetOrdinal("name")));
+        }
+
+        if (!tournamentColumns.Contains("should_post_rest_updates"))
+        {
+            await using var alterCmd = new SqliteCommand(
+                "ALTER TABLE tournaments ADD COLUMN should_post_rest_updates INTEGER NOT NULL DEFAULT 0;",
+                connection);
+            await alterCmd.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        if (!tournamentColumns.Contains("external_tournament_id"))
+        {
+            await using var alterCmd = new SqliteCommand(
+                "ALTER TABLE tournaments ADD COLUMN external_tournament_id TEXT NULL;",
+                connection);
+            await alterCmd.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        const string integrationSchemaSql = """
+            CREATE UNIQUE INDEX IF NOT EXISTS ux_tournaments_external_tournament_id
+                ON tournaments(external_tournament_id)
+                WHERE external_tournament_id IS NOT NULL;
+
+            CREATE TABLE IF NOT EXISTS tournament_rest_entrants (
+                tournament_entry_id INTEGER PRIMARY KEY,
+                external_username TEXT NOT NULL,
+                platform TEXT NOT NULL,
+                combo TEXT NULL,
+                FOREIGN KEY (tournament_entry_id) REFERENCES tournament_entries(id) ON DELETE CASCADE
+            );
+
+            CREATE TABLE IF NOT EXISTS rest_notification_outbox (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                event_key TEXT NOT NULL UNIQUE,
+                endpoint_path TEXT NOT NULL,
+                payload_json TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                attempt_count INTEGER NOT NULL DEFAULT 0,
+                next_attempt_at TEXT NOT NULL,
+                delivered_at TEXT NULL,
+                last_error TEXT NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS ix_rest_notification_outbox_pending
+                ON rest_notification_outbox(delivered_at, next_attempt_at, id);
+            """;
+
+        await using var schemaCommand = new SqliteCommand(integrationSchemaSql, connection);
+        await schemaCommand.ExecuteNonQueryAsync(cancellationToken);
     }
 }

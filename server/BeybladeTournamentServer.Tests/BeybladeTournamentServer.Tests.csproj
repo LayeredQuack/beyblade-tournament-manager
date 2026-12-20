@@ -19,5 +19,6 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\BeybladeTournamentServer\BeybladeTournamentServer.csproj" />
+    <ProjectReference Include="..\BeybladeStream.Contracts\BeybladeStream.Contracts.csproj" />
   </ItemGroup>
 </Project>

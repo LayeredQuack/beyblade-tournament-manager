@@ -203,3 +203,144 @@ main {
 
   .theme-row { gap: 0.55rem; }
 }
+
+
+.settings-modal-backdrop {
+  position: fixed;
+  z-index: 3000;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background: fade(#000, 68%);
+  backdrop-filter: blur(3px);
+}
+
+.settings-modal {
+  width: min(100%, 34rem);
+  overflow: hidden;
+  color: @arena-text;
+  background: @arena-surface;
+  border: 1px solid @arena-border;
+  border-radius: 0.9rem;
+  box-shadow: 0 1.5rem 4rem fade(#000, 38%);
+}
+
+.settings-modal-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1.25rem 1.4rem;
+  border-bottom: 1px solid @arena-border;
+
+  h2 {
+    margin: 0;
+    color: @arena-text-bright;
+    font-size: 1rem;
+    font-weight: 850;
+    letter-spacing: 0.08em;
+  }
+
+  p {
+    margin: 0.35rem 0 0;
+    color: @arena-muted;
+    font-size: 0.82rem;
+  }
+}
+
+.settings-modal-close {
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  color: @arena-muted;
+  background: transparent;
+  border: 0;
+  font-size: 1.5rem;
+  line-height: 1;
+
+  &:hover { color: @arena-text-bright; }
+}
+
+.settings-modal-body { padding: 1.4rem; }
+
+.rest-target-label {
+  display: block;
+  margin-bottom: 0.55rem;
+  color: @arena-text;
+  font-size: 0.76rem;
+  font-weight: 850;
+  letter-spacing: 0.08em;
+}
+
+.rest-target-input-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(5.5rem, 7rem);
+  align-items: center;
+  gap: 0.65rem;
+
+  > span { color: @arena-muted; font-weight: 800; }
+
+  input {
+    width: 100%;
+    min-width: 0;
+    padding: 0.65rem 0.75rem;
+    color: @arena-text;
+    background: @arena-input-bg;
+    border: 1px solid @arena-input-border;
+    border-radius: 0.45rem;
+    outline: none;
+
+    &:focus {
+      border-color: @arena-accent;
+      box-shadow: 0 0 0 0.2rem color-mix(in srgb, @arena-accent 22%, transparent);
+    }
+  }
+}
+
+.settings-help,
+.settings-sync-status {
+  margin: 0.65rem 0 0;
+  color: @arena-muted;
+  font-size: 0.76rem;
+}
+
+.settings-sync-status {
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+}
+
+.sync-ok { color: #31b779; }
+.settings-error { margin: 0.6rem 0 0; color: #e16d78; font-size: 0.82rem; }
+
+.settings-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.65rem;
+  padding: 1rem 1.4rem;
+  border-top: 1px solid @arena-border;
+
+  button {
+    padding: 0.58rem 0.95rem;
+    border-radius: 0.45rem;
+    font-size: 0.72rem;
+    font-weight: 850;
+    letter-spacing: 0.06em;
+  }
+}
+
+.modal-cancel {
+  color: @arena-muted;
+  background: transparent;
+  border: 1px solid @arena-border;
+  &:hover { color: @arena-text; background: @arena-surface-2; }
+}
+
+.modal-save {
+  color: #071821;
+  background: @arena-accent;
+  border: 1px solid @arena-accent;
+  &:hover { filter: brightness(1.08); }
+}

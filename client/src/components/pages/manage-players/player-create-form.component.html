@@ -27,6 +27,16 @@
         </div>
 
         <div class="mt-3">
+          <label class="form-label" for="createContactInfo">
+            Contact info <span class="text-secondary fw-normal">(optional)</span>
+          </label>
+          <textarea id="createContactInfo" class="form-control arena-input" rows="2" maxlength="500"
+            placeholder="Phone: 808-123-1223&#10;Discord: @kevboy"
+            [ngModel]="contactInfo()" (ngModelChange)="contactInfo.set($event)"></textarea>
+          <div class="form-text text-secondary">Phone numbers, Discord handles, or other ways to contact the blader.</div>
+        </div>
+
+        <div class="mt-3">
           <div class="form-label mb-1">Profile picture <span class="text-secondary fw-normal">(optional)</span></div>
           <input id="createPicture" #fileInput type="file" class="visually-hidden"
             accept="image/jpeg,image/png,image/webp,image/gif" (change)="onFileChange($event)" />

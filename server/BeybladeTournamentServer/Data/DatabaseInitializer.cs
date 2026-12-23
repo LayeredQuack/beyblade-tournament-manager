@@ -23,6 +23,7 @@ public class DatabaseInitializer
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 username TEXT NOT NULL UNIQUE,
                 display_name TEXT NOT NULL,
+                contact_info TEXT NULL,
                 profile_picture_url TEXT NULL,
                 is_disabled INTEGER NOT NULL DEFAULT 0,
                 created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
@@ -79,6 +80,8 @@ public class DatabaseInitializer
                 player2_three_point_finishes INTEGER NOT NULL DEFAULT 0,
                 player2_two_point_finishes INTEGER NOT NULL DEFAULT 0,
                 player2_one_point_finishes INTEGER NOT NULL DEFAULT 0,
+                player1_beyblades TEXT NOT NULL DEFAULT '',
+                player2_beyblades TEXT NOT NULL DEFAULT '',
                 is_completed INTEGER NOT NULL DEFAULT 0,
                 completed_at TEXT NULL,
                 FOREIGN KEY (tournament_id) REFERENCES tournaments(id) ON DELETE CASCADE,
@@ -118,6 +121,8 @@ public class DatabaseInitializer
         await EnsureIsDroppedColumnAsync(connection, cancellationToken);
         await EnsureProfilePictureUrlColumnAsync(connection, cancellationToken);
         await EnsurePlayerIsDisabledColumnAsync(connection, cancellationToken);
+        await EnsurePlayerContactInfoColumnAsync(connection, cancellationToken);
+        await EnsureMatchBeybladesColumnsAsync(connection, cancellationToken);
         await EnsureRestIntegrationSchemaAsync(connection, cancellationToken);
 
         _logger.LogInformation("SQLite tournament database initialized successfully.");
@@ -287,6 +292,51 @@ public class DatabaseInitializer
                 "ALTER TABLE players ADD COLUMN is_disabled INTEGER NOT NULL DEFAULT 0;",
                 connection);
             await alterCmd.ExecuteNonQueryAsync(cancellationToken);
+        }
+    }
+
+    private static async Task EnsurePlayerContactInfoColumnAsync(
+        SqliteConnection connection,
+        CancellationToken cancellationToken)
+    {
+        var existingColumns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        await using (var infoCmd = new SqliteCommand("PRAGMA table_info(players);", connection))
+        await using (var reader = await infoCmd.ExecuteReaderAsync(cancellationToken))
+        {
+            while (await reader.ReadAsync(cancellationToken))
+                existingColumns.Add(reader.GetString(reader.GetOrdinal("name")));
+        }
+
+        if (!existingColumns.Contains("contact_info"))
+        {
+            await using var alterCmd = new SqliteCommand(
+                "ALTER TABLE players ADD COLUMN contact_info TEXT NULL;",
+                connection);
+            await alterCmd.ExecuteNonQueryAsync(cancellationToken);
+        }
+    }
+
+    private static async Task EnsureMatchBeybladesColumnsAsync(
+        SqliteConnection connection,
+        CancellationToken cancellationToken)
+    {
+        var existingColumns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        await using (var infoCmd = new SqliteCommand("PRAGMA table_info(matches);", connection))
+        await using (var reader = await infoCmd.ExecuteReaderAsync(cancellationToken))
+        {
+            while (await reader.ReadAsync(cancellationToken))
+                existingColumns.Add(reader.GetString(reader.GetOrdinal("name")));
+        }
+
+        foreach (var column in new[] { "player1_beyblades", "player2_beyblades" })
+        {
+            if (!existingColumns.Contains(column))
+            {
+                await using var alterCmd = new SqliteCommand(
+                    $"ALTER TABLE matches ADD COLUMN {column} TEXT NOT NULL DEFAULT '';",
+                    connection);
+                await alterCmd.ExecuteNonQueryAsync(cancellationToken);
+            }
         }
     }
 

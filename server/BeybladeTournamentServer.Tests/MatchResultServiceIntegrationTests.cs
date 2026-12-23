@@ -124,6 +124,44 @@ public sealed class MatchResultServiceIntegrationTests
   }
 
   [Fact]
+  public async Task UpdatingMatchBeyblades_PersistsSeparateCombosForEachParticipant()
+  {
+    await using var fixture = await TournamentFixture.CreateAsync();
+    var match = await fixture.GetOpeningMatchAsync();
+
+    var player1Combo = "Wizard Rod 1-60 Hexa\nDran Sword 1-80 Rush";
+    var player2Combo = "Bullet Griffin Free Ball";
+
+    var afterPlayer1 = await fixture.MatchBeyblades.UpdateAsync(new UpdateMatchBeybladesRequestPayload(
+        fixture.TournamentId,
+        match.MatchId,
+        match.Player1EntryId,
+        player1Combo));
+
+    var afterPlayer2 = await fixture.MatchBeyblades.UpdateAsync(new UpdateMatchBeybladesRequestPayload(
+        fixture.TournamentId,
+        match.MatchId,
+        match.Player2EntryId,
+        player2Combo));
+
+    var savedMatch = afterPlayer2.Matches.Single(item => item.Id == match.MatchId);
+    Assert.Equal(player1Combo, savedMatch.Player1Beyblades);
+    Assert.Equal(player2Combo, savedMatch.Player2Beyblades);
+
+    var reloaded = await fixture.Query.GetTournamentAsync(fixture.TournamentId);
+    var reloadedMatch = Assert.Single(reloaded!.Matches.Where(item => item.Id == match.MatchId));
+    Assert.Equal(player1Combo, reloadedMatch.Player1Beyblades);
+    Assert.Equal(player2Combo, reloadedMatch.Player2Beyblades);
+
+    await Assert.ThrowsAsync<ArgumentException>(() => fixture.MatchBeyblades.UpdateAsync(
+        new UpdateMatchBeybladesRequestPayload(
+            fixture.TournamentId,
+            match.MatchId,
+            long.MaxValue,
+            "Not a participant")));
+  }
+
+  [Fact]
   public async Task QueryService_ReturnsNextMatchAndPagedPastTournamentResults()
   {
     await using var fixture = await TournamentFixture.CreateAsync();
@@ -198,6 +236,7 @@ public sealed class MatchResultServiceIntegrationTests
 
     public long TournamentId { get; }
     public MatchResultService MatchResults { get; }
+    public MatchBeybladesService MatchBeyblades { get; }
     public TournamentQueryService Query { get; }
 
     private TournamentFixture(
@@ -206,6 +245,7 @@ public sealed class MatchResultServiceIntegrationTests
         ILoggerFactory loggerFactory,
         long tournamentId,
         MatchResultService matchResults,
+        MatchBeybladesService matchBeyblades,
         TournamentQueryService query)
     {
       _directory = directory;
@@ -213,6 +253,7 @@ public sealed class MatchResultServiceIntegrationTests
       _loggerFactory = loggerFactory;
       TournamentId = tournamentId;
       MatchResults = matchResults;
+      MatchBeyblades = matchBeyblades;
       Query = query;
     }
 
@@ -266,8 +307,10 @@ public sealed class MatchResultServiceIntegrationTests
           query,
           progression,
           loggerFactory.CreateLogger<MatchResultService>());
+      var matchBeyblades = new MatchBeybladesService(db, query);
 
-      return new TournamentFixture(directory, db, loggerFactory, created.TournamentId, matchResults, query);
+      return new TournamentFixture(
+          directory, db, loggerFactory, created.TournamentId, matchResults, matchBeyblades, query);
     }
 
     public Task<SqliteConnection> OpenConnectionAsync() => _db.OpenConnectionAsync();

@@ -36,6 +36,7 @@ export const TournamentChangeTypeValues = {
   topCutStarted: 'top-cut-started',
   tournamentCompleted: 'tournament-completed',
   tournamentUpdated: 'tournament-updated',
+  matchBeybladesUpdated: 'match-beyblades-updated',
   playerDropped: 'player-dropped',
   playerSwapped: 'player-swapped',
 } as const;
@@ -53,6 +54,7 @@ export const SocketMessageTypes = {
   getActiveTournaments: 'get-active-tournaments',
   getTournament: 'get-tournament',
   recordMatchResult: 'record-match-result',
+  updateMatchBeyblades: 'update-match-beyblades',
   getNextMatch: 'get-next-match',
   generateNextRound: 'generate-next-round',
   updateTournament: 'update-tournament',
@@ -78,6 +80,7 @@ export interface PlayerProfile {
   id: number;
   username: string;
   displayName: string;
+  contactInfo: string | null;
   profilePictureUrl: string | null;
   createdAt: string;
   isDisabled: boolean;
@@ -129,12 +132,14 @@ export interface CreatePlayerRequestPayload {
   username: string;
   displayName: string;
   profilePictureUrl: string | null;
+  contactInfo: string | null;
 }
 
 export interface UpdatePlayerRequestPayload {
   playerId: number;
   displayName: string;
   profilePictureUrl: string | null;
+  contactInfo: string | null;
 }
 
 export interface SetPlayerDisabledRequestPayload {
@@ -168,6 +173,13 @@ export interface RecordMatchResultRequestPayload {
   player2ThreePointFinishes: number;
   player2TwoPointFinishes: number;
   player2OnePointFinishes: number;
+}
+
+export interface UpdateMatchBeybladesRequestPayload {
+  tournamentId: number;
+  matchId: number;
+  entryId: number;
+  beyblades: string;
 }
 
 export interface GetNextMatchRequestPayload {
@@ -327,6 +339,8 @@ export interface TournamentMatch {
   player2ThreePointFinishes: number;
   player2TwoPointFinishes: number;
   player2OnePointFinishes: number;
+  player1Beyblades: string;
+  player2Beyblades: string;
 }
 
 export interface TournamentSnapshot {

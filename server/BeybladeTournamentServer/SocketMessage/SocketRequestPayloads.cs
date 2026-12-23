@@ -38,7 +38,8 @@ public sealed record GetPlayersRequestPayload(
 public sealed record CreatePlayerRequestPayload(
     string Username,
     string DisplayName,
-    string? ProfilePictureUrl);
+    string? ProfilePictureUrl,
+    string? ContactInfo = null);
 
 /// <summary>
 /// Payload for: update-player
@@ -46,6 +47,7 @@ public sealed record CreatePlayerRequestPayload(
 /// This is a full profile update rather than a patch update:
 /// - DisplayName is required.
 /// - ProfilePictureUrl may be null to clear the saved picture.
+/// - ContactInfo may be null or empty to clear saved contact information.
 /// - Username is intentionally not editable.
 ///
 /// Full replacement avoids ambiguity between "property omitted" and
@@ -54,7 +56,8 @@ public sealed record CreatePlayerRequestPayload(
 public sealed record UpdatePlayerRequestPayload(
     long PlayerId,
     string DisplayName,
-    string? ProfilePictureUrl);
+    string? ProfilePictureUrl,
+    string? ContactInfo = null);
 
 /// <summary>Payload for: set-player-disabled</summary>
 public sealed record SetPlayerDisabledRequestPayload(long PlayerId, bool IsDisabled);
@@ -97,6 +100,16 @@ public sealed record RecordMatchResultRequestPayload(
     int Player2ThreePointFinishes = 0,
     int Player2TwoPointFinishes = 0,
     int Player2OnePointFinishes = 0);
+
+/// <summary>
+/// Payload for: update-match-beyblades
+/// Updates the combo text for one participant in one specific match.
+/// </summary>
+public sealed record UpdateMatchBeybladesRequestPayload(
+    long TournamentId,
+    long MatchId,
+    long EntryId,
+    string Beyblades);
 
 /// <summary>
 /// Payload for: get-next-match

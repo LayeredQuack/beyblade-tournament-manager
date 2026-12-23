@@ -9,6 +9,7 @@ import { PlayerAvatarComponent } from '../../../shared/player-avatar.component';
 export interface PlayerDisplayNameSaveEvent {
   playerId: number;
   displayName: string;
+  contactInfo: string;
   profilePictureUrl: string | null;
 }
 
@@ -31,6 +32,7 @@ export class PlayerRowComponent {
   protected readonly isEditing = signal(false);
   protected readonly isSaving = signal(false);
   protected readonly draftDisplayName = signal('');
+  protected readonly draftContactInfo = signal('');
   protected readonly draftPictureUrl = signal<string | null>(null);
   protected readonly draftPreviewUrl = signal<string | null>(null);
   protected readonly editError = signal<string | null>(null);
@@ -109,6 +111,7 @@ export class PlayerRowComponent {
       this.savePlayer.emit({
         playerId: row.player.id,
         displayName: check.value,
+        contactInfo: this.draftContactInfo().trim(),
         profilePictureUrl: pictureUrl
       });
       this.isEditing.set(false);
@@ -121,6 +124,7 @@ export class PlayerRowComponent {
 
   private resetDraftFromItem(row: PlayerListItem): void {
     this.draftDisplayName.set(row.player.displayName);
+    this.draftContactInfo.set(row.player.contactInfo ?? '');
     this.draftPictureUrl.set(row.player.profilePictureUrl);
     this.draftFile = null;
     this.revokePreview();

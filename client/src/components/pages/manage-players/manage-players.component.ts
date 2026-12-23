@@ -155,7 +155,8 @@ export class ManagePlayersComponent implements OnInit {
     const ok = this.playerService.createPlayer(
       event.username,
       event.displayName,
-      event.profilePictureUrl
+      event.profilePictureUrl,
+      event.contactInfo
     );
     if (!ok) {
       this.createRequestPending = false;

@@ -37,6 +37,8 @@ describe('SwissRowComponent', () => {
     player2ThreePointFinishes: 1,
     player2TwoPointFinishes: 1,
     player2OnePointFinishes: 0,
+    player1Beyblades: '',
+    player2Beyblades: '',
   };
 
   beforeEach(async () => {

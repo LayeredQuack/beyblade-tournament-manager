@@ -27,6 +27,7 @@ import {
   TournamentStatusValues,
   TournamentSummary,
   UpdateTournamentRequestPayload,
+  UpdateMatchBeybladesRequestPayload,
 } from '../generated/socket-message/index';
 
 export interface TournamentCreatedEvent {
@@ -71,6 +72,13 @@ export interface SaveMatchResultInput {
   player2TwoPointFinishes?: number;
   player2OnePointFinishes?: number;
   winnerEntryId?: number | null;
+}
+
+export interface UpdateMatchBeybladesInput {
+  tournamentId: number;
+  matchId: number;
+  entryId: number;
+  beyblades: string;
 }
 
 @Injectable({
@@ -329,6 +337,28 @@ export class TournamentService {
     };
 
     this.sendEnvelope(SocketMessageTypes.recordMatchResult, payload);
+  }
+
+  updateMatchBeyblades(input: UpdateMatchBeybladesInput): boolean {
+    if (input.tournamentId <= 0 || input.matchId <= 0 || input.entryId <= 0) {
+      this.errorSubject.next('Select a player in a valid match before editing beyblades.');
+      return false;
+    }
+
+    const beyblades = input.beyblades.trim();
+    if (beyblades.length > 2000) {
+      this.errorSubject.next('Beyblades text cannot exceed 2000 characters.');
+      return false;
+    }
+
+    const payload: UpdateMatchBeybladesRequestPayload = {
+      tournamentId: input.tournamentId,
+      matchId: input.matchId,
+      entryId: input.entryId,
+      beyblades,
+    };
+    this.sendEnvelope(SocketMessageTypes.updateMatchBeyblades, payload);
+    return true;
   }
 
   private sendEnvelope<TPayload>(type: string, payload: TPayload): void {

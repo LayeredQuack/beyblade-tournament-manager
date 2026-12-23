@@ -11,6 +11,7 @@ export interface BracketPlayer {
 
 export interface BracketSlot {
   player: BracketPlayer | null;
+  beyblades: string;
   score: number | null;
   isWinner: boolean;
   isLoser: boolean;
@@ -94,6 +95,7 @@ export function roundName(roundIndex: number, totalRounds: number, matchCount: n
 function emptySlot(isBye = false): BracketSlot {
   return {
     player: null,
+    beyblades: '',
     score: null,
     isWinner: false,
     isLoser: false,
@@ -104,6 +106,7 @@ function emptySlot(isBye = false): BracketSlot {
 function slotFromPlayer(player: BracketPlayer | null, isBye = false): BracketSlot {
   return {
     player,
+    beyblades: '',
     score: null,
     isWinner: false,
     isLoser: false,
@@ -268,6 +271,17 @@ export function hydrateBracketFromMatches(state: BracketState, matches: Tourname
     const third = backend.stage.toLowerCase() === 'thirdplace';
     const target = third ? state.thirdPlace : state.rounds[backend.roundNumber - 1]?.matches[backend.bracketSlot - 1];
     if (!target) continue;
+
+    target.slotA.beyblades = target.slotA.player?.entryId === backend.player1.entryId
+      ? backend.player1Beyblades
+      : backend.player2 !== null && target.slotA.player?.entryId === backend.player2.entryId
+        ? backend.player2Beyblades
+        : '';
+    target.slotB.beyblades = target.slotB.player?.entryId === backend.player1.entryId
+      ? backend.player1Beyblades
+      : backend.player2 !== null && target.slotB.player?.entryId === backend.player2.entryId
+        ? backend.player2Beyblades
+        : '';
 
     if (backend.isBye || backend.player2 === null) {
       target.backendMatchId = backend.id;

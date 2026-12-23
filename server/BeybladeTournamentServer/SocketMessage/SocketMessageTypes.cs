@@ -21,6 +21,7 @@ public static class SocketMessageTypes
     public const string GetTournament = "get-tournament";
 
     public const string RecordMatchResult = "record-match-result";
+    public const string UpdateMatchBeyblades = "update-match-beyblades";
     public const string GetNextMatch = "get-next-match";
     public const string GenerateNextRound = "generate-next-round";
 

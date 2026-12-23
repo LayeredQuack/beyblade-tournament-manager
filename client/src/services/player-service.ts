@@ -19,6 +19,7 @@ import {
 export interface UpdatePlayerInput {
   playerId: number;
   displayName: string;
+  contactInfo: string;
   profilePictureUrl: string | null;
 }
 
@@ -89,6 +90,7 @@ export class PlayerService {
       playerId: input.playerId,
       displayName: displayCheck.value,
       profilePictureUrl: input.profilePictureUrl,
+      contactInfo: input.contactInfo.trim() || null,
     };
     this.sendEnvelope(SocketMessageTypes.updatePlayer, payload);
     return true;
@@ -104,7 +106,8 @@ export class PlayerService {
   createPlayer(
     username: string,
     displayName: string,
-    profilePictureUrl: string | null = null
+    profilePictureUrl: string | null = null,
+    contactInfo = ''
   ): boolean {
     const userCheck = validateUsername(username);
     if (!userCheck.valid) {
@@ -123,6 +126,7 @@ export class PlayerService {
       username: userCheck.value,
       displayName: displayCheck.value,
       profilePictureUrl,
+      contactInfo: contactInfo.trim() || null,
     };
     this.sendEnvelope(SocketMessageTypes.createPlayer, payload);
     return true;

@@ -27,7 +27,7 @@ Run a local event without accounts, cloud, or a separate database server:
 - Record match scores as they happen; the server owns winners, standings, career stats, and automatic round advancement.
 - Keep everything on disk so the event can be resumed after a restart.
 
-The product is a **match organizer**, not a streaming overlay. Manage Players is the player directory: register bladers with username and display name, optionally a photo, then add or change the photo later. Manage Tournament only adds already-registered players to a roster. Tournament History is a nav tab only. The server still find-or-creates by username when starting or swapping, so older clients keep working.
+The product is a **match organizer**, not a streaming overlay. Manage Players is the player directory: register bladers with username, display name, and optional contact info, optionally a photo, then edit contact info or the photo later. Manage Tournament only adds already-registered players to a roster. Tournament History is a nav tab only. The server still find-or-creates by username when starting or swapping, so older clients keep working.
 
 ---
 
@@ -65,9 +65,9 @@ If the requested top-cut size is larger than the roster, both client and server 
 
 **Standings order:** not dropped → not eliminated → wins → 3-pt finishes → 2-pt finishes → 1-pt finishes → point differential → points given → seed.
 
-**What is live on `/ws` today:** start a tournament, list active events, load a snapshot, record a match (which auto-advances the event), generate the next round (recovery), update settings, drop a player, swap a player, list players, create a player (photo optional), update a player’s display name or photo.
+**What is live on `/ws` today:** start a tournament, list active events, load a snapshot, record a match (which auto-advances the event), update match-specific beyblades for either participant, generate the next round (recovery), update settings, drop a player, swap a player, list players, create a player (contact info and photo optional), and update a player’s display name, contact info, or photo.
 
-**Contracted but not dispatched:** past tournaments, `get-next-match`. The socket loop replies on the calling connection only; it does not broadcast `tournament-changed` to other browsers. The Bracket UI does not send `generate-next-round` — pairing happens on the server when a round completes. Profile pictures are uploaded over HTTP (`POST /api/uploads/profile-picture`), not `/ws`.
+All exchanges listed above are dispatched. Tournament mutations broadcast `tournament-changed` snapshots to other connected browsers; read requests and player-directory replies go only to the calling connection. The Bracket UI does not send `generate-next-round` — pairing happens on the server when a round completes. Profile pictures are uploaded over HTTP (`POST /api/uploads/profile-picture`), not `/ws`.
 
 ---
 
@@ -78,25 +78,18 @@ Browser  --HTTP-->  ASP.NET static files (Angular SPA in server/www/browser)
 Browser  --WS /ws-->  Program.cs
                         │
                         ▼
-                 TournamentStoreService          ← thin facade used by the socket handler
+                 TournamentStoreService
+                   ├─ TournamentQueryService
+                   ├─ TournamentLifecycleService
+                   ├─ MatchResultService
+                   ├─ MatchBeybladesService
+                   ├─ RoundProgressionService
+                   └─ TournamentEditService
                         │
-        ┌───────────────┼───────────────┬──────────────────┬──────────────┐
-        ▼               ▼               ▼                  ▼              ▼
- TournamentQuery   TournamentLifecycle  MatchResult   RoundProgression  TournamentEdit
- Service           Service              Service       Service           Service
-        │               │               │                  │               │
-        └───────────────┴───────────────┴────────┬─────────┴───────────────┘
-                                ▼
-                       TournamentDbAccess  →  SQLite  beyblade.db
-                                ▲
-                                │
-                       PlayerDirectoryService   ← get / create / update players
-                                ▲
-                                │
-                       TournamentLogic
-                         ├─ TournamentFormatPlanner
-                         ├─ SwissPairingEngine
-                         └─ SingleEliminationBracketEngine
+                        ▼
+                 TournamentDbAccess  →  SQLite  beyblade.db
+
+                 PlayerDirectoryService  →  player create / update / list
 ```
 
 `Program.cs` is the composition root: it registers those services as singletons, runs `DatabaseInitializer` on startup, maps `/ws`, and serves the SPA. There is no MVC/API controller layer. `Endpoints/` is empty.
@@ -145,15 +138,18 @@ The client always opens `ws(s)://{page host}/ws`. When the SPA is served by .NET
 | --- | --- | --- |
 | `get-active-tournaments` | `active-tournaments-loaded` | Snapshots of every tournament whose status is not `Completed` |
 | `get-tournament` | `tournament-state` | One `TournamentSnapshot` (summary, players, standings, matches) |
+| `get-past-tournaments` | `past-tournaments-loaded` | Paged list of completed events |
+| `get-next-match` | `next-match-loaded` | Next unfinished match or the current round/tournament status |
 | `start-tournament` | `tournament-created` | Find-or-create players, insert entries, pair round 1 or the opening bracket |
 | `update-tournament` | `tournament-state` | Rename; raise/lower Swiss (not below generated rounds); change top cut / 3rd-place while still in Swiss |
 | `drop-tournament-player` | `tournament-state` | Mark the entry dropped; convert any unfinished match to a bye for the opponent |
 | `swap-tournament-player` | `tournament-state` | Substitute a different player onto the same `entryId` |
 | `record-match-result` | `tournament-state` | Persist scores, winner, finish counts, entry + lifetime stats |
+| `update-match-beyblades` | `tournament-state` | Save multiline beyblades text for the selected `entryId` in one match; each match participant has a separate value |
 | `generate-next-round` | `tournament-state` | Pair the next Swiss round (current round must be complete; dropped players are skipped) |
 | `get-players` | `players-loaded` | Player directory with lifetime records; optional username/display search |
-| `update-player` | `player-updated` | Change display name / profile picture; username is not editable |
-| `create-player` | `player-created` | Insert a player. `profilePictureUrl` may be `null`; add or change the photo later with `update-player` |
+| `update-player` | `player-updated` | Change display name, contact info, or profile picture; username is not editable |
+| `create-player` | `player-created` | Insert a player. `contactInfo` and `profilePictureUrl` may be `null`; both can be updated later |
 
 Unknown `type` → `error` with code `UNSUPPORTED_MESSAGE_TYPE`. Other codes include `VALIDATION_ERROR`, `INVALID_STATE`, `NOT_FOUND`, `INVALID_JSON`, `INVALID_PAYLOAD`, `INTERNAL_ERROR`. Error payload shape:
 
@@ -168,9 +164,9 @@ Unknown `type` → `error` with code `UNSUPPORTED_MESSAGE_TYPE`. Other codes inc
 - `tournament` — id, name, status (`Swiss` / `TopCut` / `Completed`), Swiss/top-cut settings, 3rd-place flag, player count
 - `players` — entry id, player id, username, display name, seed, eliminated flag, dropped flag
 - `standings` — rank plus W/L/byes/points/finishes
-- `matches` — stage, round, slot, both sides (player2 null = bye), scores, winner, completed flag
+- `matches` — stage, round, slot, both sides (player2 null = bye), scores, winner, completed flag, and separate `player1Beyblades` / `player2Beyblades` strings
 
-Declared in the contract but not handled in `Program.cs`: `get-past-tournaments`, `get-next-match`. `tournament-changed` is documented as a broadcast; nothing currently sends it.
+Tournament mutations broadcast `tournament-changed` snapshots to other connected clients; the originating client receives its request-specific response.
 
 ---
 
@@ -195,6 +191,7 @@ players 1───N tournament_entries N───1 tournaments
 | `id` | INTEGER PK |
 | `username` | UNIQUE, stored lowercase, 1–32 chars `[a-z0-9_.-]` |
 | `display_name` | 1–32 chars `[A-Za-z0-9 _.-]`; editable via `update-player` |
+| `contact_info` | TEXT NULL; optional multiline contact details, up to 500 characters; editable via `update-player` |
 | `profile_picture_url` | TEXT NULL. Optional at create. Path under `/uploads/profiles/` after HTTP upload; `null` means initials-only until a photo is added |
 | `created_at` | TEXT timestamp |
 
@@ -237,6 +234,7 @@ players 1───N tournament_entries N───1 tournaments
 | `winner_entry_id` | NULL until completed (byes set immediately) |
 | `player1_points` / `player2_points` | Burst totals |
 | `player*_three/two/one_point_finishes` | Optional finish breakdown |
+| `player1_beyblades` / `player2_beyblades` | TEXT NOT NULL DEFAULT ''; match-specific combo notes for each participant |
 | `is_completed` / `completed_at` | Bye rows are inserted already complete |
 
 **`player_lifetime_stats`** — career totals keyed by `player_id`. Updated when a match is recorded or a bye is granted. Also tracks `three/two/one_point_lost` (finishes conceded), which are not currently exposed on the snapshot.

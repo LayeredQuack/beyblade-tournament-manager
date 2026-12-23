@@ -41,6 +41,16 @@
   }
 </td>
 
+<td>
+  @if (isEditing()) {
+  <textarea class="form-control form-control-sm arena-input" rows="3" maxlength="500"
+    aria-label="Contact info" placeholder="Phone: 808-123-1223&#10;Discord: @kevboy"
+    [ngModel]="draftContactInfo()" (ngModelChange)="draftContactInfo.set($event)"></textarea>
+  } @else {
+  <span class="contact-info-cell">{{ item().player.contactInfo || '—' }}</span>
+  }
+</td>
+
 <td class="text-center">
   {{ item().record.tournamentsPlayed }}
 </td>
@@ -89,7 +99,7 @@
   </div>
   } @else {
   <div class="d-inline-flex gap-1">
-    <button type="button" class="btn btn-outline-light btn-sm" title="Edit display name and photo"
+    <button type="button" class="btn btn-outline-light btn-sm" title="Edit display name, contact info, and photo"
       aria-label="Edit {{ item().player.username }}" (click)="enterEdit()">📝</button>
   </div>
   }

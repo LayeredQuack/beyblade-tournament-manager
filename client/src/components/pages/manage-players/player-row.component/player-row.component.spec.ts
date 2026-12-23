@@ -17,6 +17,7 @@ describe('PlayerRowComponent', () => {
         id: 1,
         username: 'blade',
         displayName: 'Blade',
+        contactInfo: null,
         profilePictureUrl: null,
         createdAt: '2026-01-01T00:00:00Z',
         isDisabled: false,

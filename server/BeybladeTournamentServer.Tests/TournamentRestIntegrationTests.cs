@@ -219,7 +219,7 @@ public sealed class TournamentRestIntegrationTests
     }
 
     [Fact]
-    public async Task DatabaseInitializer_MigratesExistingTournamentTableForRestIntegration()
+    public async Task DatabaseInitializer_MigratesExistingSchemaForPlayerAndMatchFieldsAndRestIntegration()
     {
         var directory = Path.Combine(Path.GetTempPath(), "beyblade-rest-migration-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
@@ -244,6 +244,23 @@ public sealed class TournamentRestIntegrationTests
                         completed_at TEXT NULL
                     );
                     INSERT INTO tournaments(name) VALUES ('Existing Tournament');
+
+                    -- Simulate the player and match tables from before contact information
+                    -- and per-match Beyblade combos were added.
+                    CREATE TABLE players (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        username TEXT NOT NULL UNIQUE,
+                        display_name TEXT NOT NULL,
+                        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                    );
+                    CREATE TABLE matches (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        tournament_id INTEGER NOT NULL,
+                        round_number INTEGER NOT NULL DEFAULT 1,
+                        bracket_slot INTEGER NOT NULL DEFAULT 1,
+                        player1_entry_id INTEGER NOT NULL,
+                        player2_entry_id INTEGER NULL
+                    );
 
                     -- Simulate the table shape created by the previous app version.
                     CREATE TABLE tournament_rest_entrants (
@@ -278,6 +295,25 @@ public sealed class TournamentRestIntegrationTests
 
             Assert.Contains("should_post_rest_updates", columns);
             Assert.Contains("external_tournament_id", columns);
+
+            var playerColumns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            await using (var playerInfo = new SqliteCommand("PRAGMA table_info(players);", verifyConnection))
+            await using (var playerReader = await playerInfo.ExecuteReaderAsync())
+            {
+                while (await playerReader.ReadAsync())
+                    playerColumns.Add(playerReader.GetString(playerReader.GetOrdinal("name")));
+            }
+            Assert.Contains("contact_info", playerColumns);
+
+            var matchColumns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            await using (var matchInfo = new SqliteCommand("PRAGMA table_info(matches);", verifyConnection))
+            await using (var matchReader = await matchInfo.ExecuteReaderAsync())
+            {
+                while (await matchReader.ReadAsync())
+                    matchColumns.Add(matchReader.GetString(matchReader.GetOrdinal("name")));
+            }
+            Assert.Contains("player1_beyblades", matchColumns);
+            Assert.Contains("player2_beyblades", matchColumns);
 
             var entrantColumns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             await using (var entrantInfo = new SqliteCommand("PRAGMA table_info(tournament_rest_entrants);", verifyConnection))

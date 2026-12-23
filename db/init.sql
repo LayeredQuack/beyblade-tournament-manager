@@ -2,6 +2,7 @@ CREATE TABLE IF NOT EXISTS players (
     id INT AUTO_INCREMENT PRIMARY KEY,
     username VARCHAR(64) NOT NULL UNIQUE,
     display_name VARCHAR(100) NOT NULL,
+    contact_info TEXT NULL,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -43,6 +44,8 @@ CREATE TABLE IF NOT EXISTS matches (
     winner_entry_id INT NULL,
     player1_points INT NOT NULL DEFAULT 0,
     player2_points INT NOT NULL DEFAULT 0,
+    player1_beyblades TEXT NOT NULL DEFAULT '',
+    player2_beyblades TEXT NOT NULL DEFAULT '',
     is_completed TINYINT(1) NOT NULL DEFAULT 0,
     completed_at DATETIME NULL,
     CONSTRAINT fk_match_tournament FOREIGN KEY (tournament_id) REFERENCES tournaments(id) ON DELETE CASCADE,

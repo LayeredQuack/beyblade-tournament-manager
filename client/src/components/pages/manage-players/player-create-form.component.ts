@@ -7,6 +7,7 @@ import { PlayerAvatarComponent } from '../../shared/player-avatar.component';
 export interface PlayerCreateSubmit {
   username: string;
   displayName: string;
+  contactInfo: string;
   profilePictureUrl: string | null;
 }
 
@@ -25,6 +26,7 @@ export class PlayerCreateFormComponent {
   protected readonly username = signal('');
   protected readonly isUsernameValid = computed(() => validateUsername(this.username()).valid);
   protected readonly displayName = signal('');
+  protected readonly contactInfo = signal('');
   protected readonly previewUrl = signal<string | null>(null);
   protected readonly pictureName = signal<string | null>(null);
   protected readonly fieldError = signal<string | null>(null);
@@ -94,6 +96,7 @@ export class PlayerCreateFormComponent {
       this.submitted.emit({
         username: userCheck.value,
         displayName: displayCheck.value,
+        contactInfo: this.contactInfo().trim(),
         profilePictureUrl: pictureUrl
       });
 
@@ -108,6 +111,7 @@ export class PlayerCreateFormComponent {
   private resetForm(fileInput: HTMLInputElement): void {
     this.username.set('');
     this.displayName.set('');
+    this.contactInfo.set('');
     this.selectedFile = null;
     this.pictureName.set(null);
     this.revokePreview();

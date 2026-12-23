@@ -9,19 +9,22 @@ public sealed class TournamentStoreService
     private readonly MatchResultService _matchResultService;
     private readonly RoundProgressionService _roundProgressionService;
     private readonly TournamentEditService _editService;
+    private readonly MatchBeybladesService _matchBeybladesService;
 
     public TournamentStoreService(
         TournamentQueryService queryService,
         TournamentLifecycleService lifecycleService,
         MatchResultService matchResultService,
         RoundProgressionService roundProgressionService,
-        TournamentEditService editService)
+        TournamentEditService editService,
+        MatchBeybladesService matchBeybladesService)
     {
         _queryService = queryService;
         _lifecycleService = lifecycleService;
         _matchResultService = matchResultService;
         _roundProgressionService = roundProgressionService;
         _editService = editService;
+        _matchBeybladesService = matchBeybladesService;
     }
 
     public Task<IReadOnlyList<TournamentSnapshot>> GetActiveTournamentsAsync(
@@ -52,6 +55,11 @@ public sealed class TournamentStoreService
         RecordMatchResultRequestPayload request,
         CancellationToken cancellationToken = default) =>
         _matchResultService.RecordMatchResultAsync(request, cancellationToken);
+
+    public Task<TournamentSnapshot> UpdateMatchBeybladesAsync(
+        UpdateMatchBeybladesRequestPayload request,
+        CancellationToken cancellationToken = default) =>
+        _matchBeybladesService.UpdateAsync(request, cancellationToken);
 
     public Task<TournamentSnapshot> GenerateNextRoundAsync(
         long tournamentId,

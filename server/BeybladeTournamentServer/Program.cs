@@ -21,6 +21,7 @@ builder.Services.AddSingleton<TournamentDbAccess>();
 builder.Services.AddSingleton<TournamentQueryService>();
 builder.Services.AddSingleton<TournamentLifecycleService>();
 builder.Services.AddSingleton<MatchResultService>();
+builder.Services.AddSingleton<MatchBeybladesService>();
 builder.Services.AddSingleton<RoundProgressionService>();
 builder.Services.AddSingleton<TournamentEditService>();
 builder.Services.AddSingleton<TournamentStoreService>();
@@ -628,6 +629,41 @@ static async Task<string> HandleTextMessageAsync(
                 : TournamentChangeTypeValues.MatchResultRecorded;
             await BroadcastTournamentChangedAsync(connections, connectionId, changeType,
                 updatedSnapshot, jsonOptions, broadcastCancellationToken);
+
+            return SerializeEnvelope(
+                SocketMessageTypes.TournamentState,
+                new TournamentStateResponsePayload(updatedSnapshot),
+                jsonOptions,
+                requestId);
+        }
+
+        if (string.Equals(envelope?.Type, SocketMessageTypes.UpdateMatchBeyblades, StringComparison.OrdinalIgnoreCase))
+        {
+            var updateBeybladesRequest = DeserializePayload<UpdateMatchBeybladesRequestPayload>(
+                envelope,
+                root,
+                message,
+                jsonOptions);
+
+            if (updateBeybladesRequest is null)
+            {
+                return SerializeError(
+                    "INVALID_PAYLOAD",
+                    "Invalid update-match-beyblades payload.",
+                    jsonOptions,
+                    requestId);
+            }
+
+            var updatedSnapshot = await storeService.UpdateMatchBeybladesAsync(
+                updateBeybladesRequest,
+                cancellationToken);
+            await BroadcastTournamentChangedAsync(
+                connections,
+                connectionId,
+                TournamentChangeTypeValues.MatchBeybladesUpdated,
+                updatedSnapshot,
+                jsonOptions,
+                broadcastCancellationToken);
 
             return SerializeEnvelope(
                 SocketMessageTypes.TournamentState,

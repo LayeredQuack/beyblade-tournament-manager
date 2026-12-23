@@ -7,12 +7,13 @@ namespace BeybladeTournamentServer.Services;
 
 /// <summary>
 /// Player directory: list every registered blader (with lifetime records)
-/// and update display name / profile picture. Username is identity and
-/// is not editable here.
+/// and update display name, contact info, or profile picture. Username is
+/// identity and is not editable here.
 /// </summary>
 public sealed class PlayerDirectoryService
 {
   private const int MaxNameLength = 32;
+  private const int MaxContactInfoLength = 500;
   private const int DefaultLimit = 500;
   private const int MaxLimit = 2000;
 
@@ -81,6 +82,7 @@ public sealed class PlayerDirectoryService
     }
 
     var displayName = NormalizeAndValidateDisplayName(request.DisplayName);
+    var contactInfo = NormalizeContactInfo(request.ContactInfo);
     var pictureUrl = NormalizePictureUrl(request.ProfilePictureUrl);
 
     await using var connection = await _db.OpenConnectionAsync(cancellationToken);
@@ -108,6 +110,7 @@ public sealed class PlayerDirectoryService
           """
           UPDATE players
           SET display_name = @displayName,
+              contact_info = @contactInfo,
               profile_picture_url = @pictureUrl
           WHERE id = @id;
           """,
@@ -115,6 +118,7 @@ public sealed class PlayerDirectoryService
           tx))
       {
         updateCmd.Parameters.AddWithValue("@displayName", displayName);
+        updateCmd.Parameters.AddWithValue("@contactInfo", (object?)contactInfo ?? DBNull.Value);
         updateCmd.Parameters.AddWithValue("@pictureUrl", (object?)pictureUrl ?? DBNull.Value);
         updateCmd.Parameters.AddWithValue("@id", request.PlayerId);
         await updateCmd.ExecuteNonQueryAsync(cancellationToken);
@@ -172,6 +176,7 @@ public sealed class PlayerDirectoryService
     var username = NormalizeAndValidateUsername(request.Username);
     var displayName = NormalizeAndValidateDisplayName(
         string.IsNullOrWhiteSpace(request.DisplayName) ? username : request.DisplayName);
+    var contactInfo = NormalizeContactInfo(request.ContactInfo);
     // Picture is optional at create. Null stores no photo; add or replace later via update-player.
     var pictureUrl = NormalizePictureUrl(request.ProfilePictureUrl);
 
@@ -196,8 +201,8 @@ public sealed class PlayerDirectoryService
 
       await using (var insertCmd = new SqliteCommand(
           """
-          INSERT INTO players (username, display_name, profile_picture_url)
-          VALUES (@username, @displayName, @pictureUrl);
+          INSERT INTO players (username, display_name, contact_info, profile_picture_url)
+          VALUES (@username, @displayName, @contactInfo, @pictureUrl);
           SELECT last_insert_rowid();
           """,
           connection,
@@ -205,6 +210,7 @@ public sealed class PlayerDirectoryService
       {
         insertCmd.Parameters.AddWithValue("@username", username);
         insertCmd.Parameters.AddWithValue("@displayName", displayName);
+        insertCmd.Parameters.AddWithValue("@contactInfo", (object?)contactInfo ?? DBNull.Value);
         insertCmd.Parameters.AddWithValue("@pictureUrl", (object?)pictureUrl ?? DBNull.Value);
         var inserted = await insertCmd.ExecuteScalarAsync(cancellationToken);
         playerId = Convert.ToInt64(inserted, CultureInfo.InvariantCulture);
@@ -270,6 +276,7 @@ public sealed class PlayerDirectoryService
             p.id,
             p.username,
             p.display_name,
+            p.contact_info,
             p.profile_picture_url,
             p.created_at,
             p.is_disabled,
@@ -366,6 +373,8 @@ public sealed class PlayerDirectoryService
 
   private static PlayerListItem ReadPlayerListItem(SqliteDataReader reader, bool includeRecords)
   {
+    var contactInfoOrdinal = reader.GetOrdinal("contact_info");
+    string? contactInfo = reader.IsDBNull(contactInfoOrdinal) ? null : reader.GetString(contactInfoOrdinal);
     var pictureOrdinal = reader.GetOrdinal("profile_picture_url");
     string? pictureUrl = reader.IsDBNull(pictureOrdinal) ? null : reader.GetString(pictureOrdinal);
 
@@ -373,6 +382,7 @@ public sealed class PlayerDirectoryService
         Id: reader.GetInt64(reader.GetOrdinal("id")),
         Username: reader.GetString(reader.GetOrdinal("username")),
         DisplayName: reader.GetString(reader.GetOrdinal("display_name")),
+        ContactInfo: contactInfo,
         ProfilePictureUrl: pictureUrl,
         CreatedAt: ParseCreatedAt(reader.GetString(reader.GetOrdinal("created_at"))),
         IsDisabled: reader.GetInt32(reader.GetOrdinal("is_disabled")) != 0);
@@ -465,6 +475,17 @@ public sealed class PlayerDirectoryService
 
   private static string? NormalizePictureUrl(string? raw) =>
       ProfilePictureStorage.NormalizeStoredUrl(raw);
+
+  private static string? NormalizeContactInfo(string? raw)
+  {
+    var contactInfo = (raw ?? string.Empty).Trim();
+    if (contactInfo.Length > MaxContactInfoLength)
+    {
+      throw new ArgumentException($"Contact info exceeds {MaxContactInfoLength} characters.");
+    }
+
+    return string.IsNullOrEmpty(contactInfo) ? null : contactInfo;
+  }
 
   private static string EscapeLike(string value) =>
       value.Replace("\\", "\\\\", StringComparison.Ordinal)

@@ -82,7 +82,9 @@ public sealed record TournamentMatch(
     int Player1OnePointFinishes = 0,
     int Player2ThreePointFinishes = 0,
     int Player2TwoPointFinishes = 0,
-    int Player2OnePointFinishes = 0);
+    int Player2OnePointFinishes = 0,
+    string Player1Beyblades = "",
+    string Player2Beyblades = "");
 
 /// <summary>
 /// Full tournament view used by the tournament management screen,

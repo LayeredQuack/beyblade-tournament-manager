@@ -198,39 +198,24 @@
     [class.winner]="slot.isWinner || selectedSide(match) === side" [class.loser]="slot.isLoser"
     [class.bye-slot]="slot.isBye">
     <div class="d-flex align-items-center gap-2">
-      @if (!readOnly()) {
-      <button type="button"
-        class="btn btn-link p-0 text-start text-decoration-none d-flex align-items-center gap-2 flex-grow-1 min-w-0 slot-select-btn"
-        [disabled]="match.locked || isPending(match) || !match.slotA.player || !match.slotB.player || slot.isBye"
-        (click)="pickWinner(match, side)"
-        [ngbTooltip]="slot.player && !match.locked ? 'Click to advance this blader' : ''">
-        <ng-container *ngTemplateOutlet="avatar; context: { player: slot.player, size: 30 }" />
-        <div class="flex-grow-1 min-w-0">
-          <div class="d-flex align-items-center gap-1">
-            @if (slot.player) {
-            <span class="badge text-bg-dark border seed-badge">{{ slot.player.seed }}</span>
-            <span class="text-truncate fw-medium slot-player-name">{{ slot.player.displayName }}</span>
-            } @else if (slot.isBye) {
-            <span class="top-cut-muted fst-italic">BYE</span>
-            } @else {
-            <span class="top-cut-muted">TBD</span>
-            }
-          </div>
-        </div>
-      </button>
-      } @else {
       <div class="d-flex align-items-center gap-2 flex-grow-1 min-w-0">
         <ng-container *ngTemplateOutlet="avatar; context: { player: slot.player, size: 30 }" />
         @if (slot.player) {
         <span class="badge text-bg-dark border seed-badge">{{ slot.player.seed }}</span>
+        @if (match.backendMatchId !== null) {
+        <app-player-beyblades class="text-truncate fw-medium slot-player-name"
+          [playerName]="slot.player.displayName" [tournamentId]="tournamentId()"
+          [matchId]="match.backendMatchId" [entryId]="slot.player.entryId"
+          [beyblades]="slot.beyblades" [readOnly]="readOnly()" />
+        } @else {
         <span class="text-truncate fw-medium slot-player-name">{{ slot.player.displayName }}</span>
+        }
         } @else if (slot.isBye) {
         <span class="top-cut-muted fst-italic">BYE</span>
         } @else {
         <span class="top-cut-muted">TBD</span>
         }
       </div>
-      }
 
       <div class="score-wrap">
         <ng-container *ngTemplateOutlet="scoreInput; context: { match, side: side === 'A' ? 'a' : 'b' }" />
@@ -253,18 +238,16 @@
       <ng-container *ngTemplateOutlet="avatar; context: { player: slot.player, size: 28 }" />
       @if (slot.player) {
       <span class="badge text-bg-dark border seed-badge">{{ slot.player.seed }}</span>
-      @if (!readOnly()) {
-      <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none text-light"
-        [class.fw-bold]="slot.isWinner || selectedSide(match) === side"
-        [class.text-info]="slot.isWinner || selectedSide(match) === side"
-        [disabled]="match.locked || match.backendMatchId === null || !match.slotA.player || !match.slotB.player" (click)="pickWinner(match, side)"
-        [ngbTooltip]="match.locked ? '' : 'Advance this blader'">
-        {{ slot.player.displayName }}
-      </button>
-      } @else {
       <span [class.fw-bold]="slot.isWinner || selectedSide(match) === side"
-        [class.text-info]="slot.isWinner || selectedSide(match) === side">{{ slot.player.displayName }}</span>
-      }
+        [class.text-info]="slot.isWinner || selectedSide(match) === side">
+        @if (match.backendMatchId !== null) {
+        <app-player-beyblades [playerName]="slot.player.displayName" [tournamentId]="tournamentId()"
+          [matchId]="match.backendMatchId" [entryId]="slot.player.entryId" [beyblades]="slot.beyblades"
+          [readOnly]="readOnly()" />
+        } @else {
+        {{ slot.player.displayName }}
+        }
+      </span>
       } @else if (slot.isBye) {
       <span class="top-cut-muted fst-italic">BYE</span>
       } @else {
@@ -295,6 +278,15 @@
 
 <ng-template #matchActions let-match="match">
   @if (!readOnly() && !match.locked) {
+  @if (needsTieBreak(match)) {
+  <select class="form-select form-select-sm winner-select" aria-label="Winner for tied score"
+    [value]="selectedSideByMatch()[match.id] ?? ''"
+    (change)="onTieWinnerChange(match, $any($event.target).value)">
+    <option value="">Select winner for tie</option>
+    <option value="A">{{ match.slotA.player?.displayName }}</option>
+    <option value="B">{{ match.slotB.player?.displayName }}</option>
+  </select>
+  }
   <button type="button" class="btn btn-sm btn-primary" [disabled]="!canConfirm(match) || isPending(match)" (click)="confirm(match)">
     {{ isPending(match) ? 'Saving…' : 'Advance' }}
   </button>

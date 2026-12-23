@@ -2,7 +2,7 @@
   <div>
     <h2 class="h4 fw-bold mb-1">Manage Bladers</h2>
     <p class="text-secondary mb-0 small">
-      Register bladers here with username and display name. Photos are optional — add or change them later. Tournaments
+      Register bladers here with username, display name, and optional contact info. Photos are optional — add or change them later. Tournaments
       only add players from this directory.
     </p>
   </div>
@@ -54,7 +54,7 @@
       </div>
       <div class="col-lg-5 text-lg-end">
         <span class="text-secondary small">
-          Click a column header to sort. Username is identity. Use 📝 to edit a profile photo or display name. Inactive players cannot enter new tournaments.
+          Click a column header to sort. Username is identity. Use 📝 to edit a profile photo, display name, or contact info. Inactive players cannot enter new tournaments.
         </span>
       </div>
     </div>
@@ -90,6 +90,7 @@
                 }
               </button>
             </th>
+            <th scope="col">Contact Info</th>
             <th scope="col" class="text-center" [attr.aria-sort]="ariaSort('tournamentsPlayed')">
               <button type="button" class="sort-btn" (click)="toggleSort('tournamentsPlayed')">
                 Events
@@ -160,7 +161,7 @@
         <tbody>
           @if (filteredPlayers().length === 0) {
           <tr>
-            <td colspan="13" class="text-center text-secondary py-4">
+            <td colspan="14" class="text-center text-secondary py-4">
               @if (players().length === 0) {
               No bladers yet. Use Create Blader above to register the first blader.
               } @else {

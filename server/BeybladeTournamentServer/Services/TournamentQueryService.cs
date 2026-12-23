@@ -356,7 +356,9 @@ public sealed class TournamentQueryService
                 COALESCE(m.player1_one_point_finishes, 0),
                 COALESCE(m.player2_three_point_finishes, 0),
                 COALESCE(m.player2_two_point_finishes, 0),
-                COALESCE(m.player2_one_point_finishes, 0)
+                COALESCE(m.player2_one_point_finishes, 0),
+                COALESCE(m.player1_beyblades, ''),
+                COALESCE(m.player2_beyblades, '')
             FROM matches m
             WHERE m.tournament_id = @tournamentId
             ORDER BY m.round_number, m.bracket_slot, m.id;
@@ -392,6 +394,8 @@ public sealed class TournamentQueryService
         var player2ThreePointFinishes = matchReader.GetInt32(15);
         var player2TwoPointFinishes = matchReader.GetInt32(16);
         var player2OnePointFinishes = matchReader.GetInt32(17);
+        var player1Beyblades = matchReader.GetString(18);
+        var player2Beyblades = matchReader.GetString(19);
 
         if (!playersByEntryId.TryGetValue(player1EntryId, out var p1))
         {
@@ -425,7 +429,9 @@ public sealed class TournamentQueryService
             Player1OnePointFinishes: player1OnePointFinishes,
             Player2ThreePointFinishes: player2ThreePointFinishes,
             Player2TwoPointFinishes: player2TwoPointFinishes,
-            Player2OnePointFinishes: player2OnePointFinishes
+            Player2OnePointFinishes: player2OnePointFinishes,
+            Player1Beyblades: player1Beyblades,
+            Player2Beyblades: player2Beyblades
         ));
       }
     }

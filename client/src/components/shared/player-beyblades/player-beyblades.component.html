@@ -1,0 +1,47 @@
+<span class="player-beyblades-host" [ngbPopover]="popoverContent" triggers="manual" [autoClose]="false"
+  container="body" placement="top" popoverClass="beyblades-popover" #popover="ngbPopover"
+  (mouseenter)="openPopover(popover)"
+  (mouseleave)="scheduleClose(popover)" (focusin)="openPopover(popover)"
+  (focusout)="scheduleClose(popover)">
+  <span class="player-name-trigger" role="button" tabindex="0"
+    (click)="onTriggerClick(popover, $event)"
+    (keydown.enter)="$event.stopPropagation(); openPopover(popover)"
+    (keydown.space)="$event.stopPropagation(); openPopover(popover)"
+    (focus)="openPopover(popover)" (blur)="scheduleClose(popover)"
+    [attr.aria-label]="playerName() + ', view match beyblades'">
+    {{ playerName() }}
+  </span>
+
+  <ng-template #popoverContent>
+    <div class="beyblades-popover-content" (mouseenter)="cancelClose()" (mouseleave)="scheduleClose(popover)"
+      (focusin)="cancelClose()" (focusout)="scheduleClose(popover)">
+      <div class="fw-semibold mb-2">{{ playerName() }} — Beyblades</div>
+
+      @if (isEditing()) {
+      <textarea class="form-control form-control-sm" rows="4" maxlength="2000"
+        aria-label="Beyblades for this match" placeholder="Wizard Rod 1-60 Hexa&#10;Dran Sword 1-80 Rush&#10;Bullet Griffin Free Ball"
+        [ngModel]="draftBeyblades()" (ngModelChange)="draftBeyblades.set($event)"></textarea>
+      <div class="d-flex justify-content-end gap-2 mt-2">
+        <button type="button" class="btn btn-sm btn-primary" (click)="save(popover)">SAVE</button>
+        <button type="button" class="btn btn-sm btn-outline-secondary" (click)="cancelEdit(popover)">CANCEL</button>
+      </div>
+      } @else {
+        @if (currentBeyblades().trim()) {
+        <div class="beyblades-text">{{ currentBeyblades() }}</div>
+        @if (!readOnly()) {
+        <button type="button" class="btn btn-sm btn-outline-info mt-2" (click)="enterEdit()">EDIT</button>
+        }
+        } @else if (!readOnly()) {
+        <button type="button" class="btn btn-sm btn-outline-info" (click)="enterEdit()">Enter Beyblades</button>
+        } @else {
+        <span class="text-secondary small">No beyblades assigned.</span>
+        }
+      }
+
+      @if (errorMessage(); as error) {
+      <div class="text-danger small mt-2" role="alert">{{ error }}</div>
+      }
+    </div>
+  </ng-template>
+
+</span>

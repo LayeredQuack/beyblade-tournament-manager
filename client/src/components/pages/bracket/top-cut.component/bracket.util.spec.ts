@@ -9,7 +9,11 @@ function bracketPlayer(entryId: number): BracketPlayer {
   return { id: String(entryId), entryId, displayName: `Player ${entryId}`, profilePicture: null, seed: entryId, rank: entryId };
 }
 
-function match(id: number, roundNumber: number, bracketSlot: number, p1: number, p2: number | null, winner: number | null, p1Points: number | null, p2Points: number | null): TournamentMatch {
+function match(
+  id: number, roundNumber: number, bracketSlot: number, p1: number, p2: number | null,
+  winner: number | null, p1Points: number | null, p2Points: number | null,
+  p1Beyblades = '', p2Beyblades = '',
+): TournamentMatch {
   return {
     id, tournamentId: 1, stage: 'TopCut', roundNumber, bracketSlot,
     player1: player(p1), player2: p2 === null ? null : player(p2), winnerEntryId: winner,
@@ -17,6 +21,7 @@ function match(id: number, roundNumber: number, bracketSlot: number, p1: number,
     isCompleted: winner !== null, completedAt: winner === null ? null : '2026-01-01T00:00:00Z',
     player1ThreePointFinishes: 0, player1TwoPointFinishes: 0, player1OnePointFinishes: 0,
     player2ThreePointFinishes: 0, player2TwoPointFinishes: 0, player2OnePointFinishes: 0,
+    player1Beyblades: p1Beyblades, player2Beyblades: p2Beyblades,
   };
 }
 
@@ -70,7 +75,7 @@ describe('hydrateBracketFromMatches', () => {
       match(501, 1, 1, 1, 4, 1, 7, 2),
       match(502, 1, 2, 2, 3, 2, 5, 1),
       // The backend stores player 2 first, while the visible bracket has player 1 in slot A.
-      match(503, 2, 1, 2, 1, null, null, null),
+      match(503, 2, 1, 2, 1, null, null, null, 'Wizard Rod 1-60 Hexa', 'Dran Sword 1-80 Rush'),
     ]);
     const final = hydrated.rounds[1].matches[0];
 
@@ -78,6 +83,10 @@ describe('hydrateBracketFromMatches', () => {
     expect(final.slotB.player?.entryId).toBe(2);
     expect(final.backendPlayer1EntryId).toBe(2);
     expect(final.backendPlayer2EntryId).toBe(1);
+    // The visible slot order is reversed from the backend order, so combo text must
+    // follow the entry ID rather than simply copying player1/player2 into A/B.
+    expect(final.slotA.beyblades).toBe('Dran Sword 1-80 Rush');
+    expect(final.slotB.beyblades).toBe('Wizard Rod 1-60 Hexa');
     expect(toBackendScoreOrder(final, 7, 4)).toEqual({ player1Points: 4, player2Points: 7 });
   });
 

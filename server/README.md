@@ -19,7 +19,7 @@ Composition root:
 - Enables CORS and WebSockets.
 - Maps `POST /CreateTournament` for REST-created single-elimination events and `GET /api/tournaments/{id}` for read-back.
 - Runs a SQLite-backed REST outbox which posts completed Top Cut rewards to `/roundWinners` and upcoming matchups to `/api/tournament/matchups` at the configured REST TARGET.
-- Maps `/ws`: accept, read text frames, `HandleTextMessageAsync`, reply on the **same** socket. There is no connection registry, so other browsers are not notified when one client records a result. Binary frames are logged and ignored.
+- Maps `/ws`: accept, read text frames, `HandleTextMessageAsync`, reply on the **same** socket. `WebSocketConnectionManager` tracks connected clients, and tournament mutation handlers broadcast `tournament-changed` snapshots to the other clients. Binary frames are logged and ignored.
 - Serves `Angular:BuildPath` (`../www/browser` relative to CWD) with default files, static files, and `MapFallbackToFile("index.html")`. Missing folder → warning + empty directory.
 - Binds `http://0.0.0.0:{Port}` from `appsettings.json` (default **5001**).
 
@@ -29,29 +29,33 @@ Composition root:
 | --- | --- | --- |
 | `get-active-tournaments` | `GetActiveTournamentsAsync` | `active-tournaments-loaded` |
 | `get-tournament` | `GetTournamentAsync` | `tournament-state` |
+| `get-past-tournaments` | `GetPastTournamentsAsync` | `past-tournaments-loaded` |
+| `get-next-match` | `GetNextMatchAsync` | `next-match-loaded` |
 | `start-tournament` | `CreateTournamentAsync` | `tournament-created` (`CreatedTournamentResult`) |
 | `update-tournament` | `UpdateTournamentAsync` | `tournament-state` |
 | `drop-tournament-player` | `DropTournamentPlayerAsync` | `tournament-state` |
 | `swap-tournament-player` | `SwapTournamentPlayerAsync` | `tournament-state` |
 | `record-match-result` | `RecordMatchResultAsync` | `tournament-state` |
+| `update-match-beyblades` | `UpdateMatchBeybladesAsync` | `tournament-state` |
 | `generate-next-round` | `GenerateNextRoundAsync` | `tournament-state` |
 | `get-players` | `PlayerDirectoryService.GetPlayersAsync` | `players-loaded` |
 | `update-player` | `PlayerDirectoryService.UpdatePlayerAsync` | `player-updated` |
 | `create-player` | `PlayerDirectoryService.CreatePlayerAsync` | `player-created` |
 
-Exceptions map to `VALIDATION_ERROR` / `INVALID_STATE` / `NOT_FOUND` / `INVALID_JSON` / `INTERNAL_ERROR`. Types declared in `SocketMessageTypes` but not dispatched: `get-past-tournaments`, `get-next-match`. `tournament-changed` is never sent.
+Exceptions map to `VALIDATION_ERROR` / `INVALID_STATE` / `NOT_FOUND` / `INVALID_JSON` / `INTERNAL_ERROR`. Tournament mutation handlers broadcast `tournament-changed` snapshots to all other connected clients.
 
 ---
 
 ## Services
 
-All tournament work is reached through `TournamentStoreService`. The store does not contain rules; it forwards to five focused services that share `TournamentDbAccess` and the pairing engines.
+All tournament work is reached through `TournamentStoreService`. The store does not contain rules; it forwards to focused services that share `TournamentDbAccess` and the pairing engines.
 
 ```
 Program.cs  →  TournamentStoreService
                  ├─ TournamentQueryService
                  ├─ TournamentLifecycleService
                  ├─ MatchResultService
+                 ├─ MatchBeybladesService
                  ├─ RoundProgressionService
                  └─ TournamentEditService
            →  PlayerDirectoryService
@@ -71,6 +75,7 @@ Thin facade the socket handler depends on. No SQL:
 - `CreateTournamentAsync` → lifecycle
 - `UpdateTournamentAsync` / `DropTournamentPlayerAsync` / `SwapTournamentPlayerAsync` → edit
 - `RecordMatchResultAsync` → match results
+- `UpdateMatchBeybladesAsync` → match-specific combo text for one participant
 - `GenerateNextRoundAsync` → round progression (Swiss, top cut, or complete)
 
 Use this as the tournament entry point from `Program.cs` so pairing and SQL stay behind the facade. Player directory messages go to `PlayerDirectoryService` instead.
@@ -83,8 +88,8 @@ Registered as its own singleton. Shares `TournamentDbAccess`. Not routed through
   - `tournamentsPlayed` — distinct `tournament_entries`
   - `tournamentsWon` — completed events where the player won the Final, or (Swiss-only) tied for most wins
   - match W/L, byes, points for/against from `player_lifetime_stats`
-- **`UpdatePlayerAsync`** — required display name (same 1–32 / charset rules as tournament setup). Username is not editable. `profilePictureUrl` may be null to clear. Missing id → `NOT_FOUND`.
-- **`CreatePlayerAsync`** — insert username (lowercase) + display name. `profilePictureUrl` is optional (`null` stores no photo). Duplicate username → `INVALID_STATE`. Also ensures a `player_lifetime_stats` row. A photo can be added or replaced later with `UpdatePlayerAsync`.
+- **`UpdatePlayerAsync`** — required display name (same 1–32 / charset rules as tournament setup). `contactInfo` is optional multiline text (max 500 characters); `profilePictureUrl` may be null to clear. Username is not editable. Missing id → `NOT_FOUND`.
+- **`CreatePlayerAsync`** — insert username (lowercase) + display name. `contactInfo` and `profilePictureUrl` are optional (`null` stores no contact details or photo). Duplicate username → `INVALID_STATE`. Also ensures a `player_lifetime_stats` row. Contact info and a photo can be added or changed later with `UpdatePlayerAsync`.
 
 ### `TournamentDbAccess`
 
@@ -148,6 +153,16 @@ Records or **corrects** a completed match (`RecordMatchResultRequestPayload`).
 6. Commit, then return a fresh snapshot from `TournamentQueryService`.
 
 After the score is written, this service calls `RoundProgressionService.TryAdvanceIfRoundCompleteAsync` **on the same transaction**. If that was the last unfinished match of the round, the snapshot returned to the client already includes the next Swiss round, a seeded top-cut bracket, or `status = Completed`.
+
+### `MatchBeybladesService`
+
+Persists match-specific combo notes for one participant at a time.
+
+- `UpdateMatchBeybladesAsync` requires positive tournament, match, and entry IDs.
+- The selected `entryId` must be either `player1_entry_id` or `player2_entry_id` on that match.
+- The trimmed text is limited to 2,000 characters. An empty string clears the value.
+- `player1_beyblades` and `player2_beyblades` are separate columns so each participant can have their own combo in every Swiss, TopCut, or ThirdPlace match.
+- Commits the change and returns a fresh tournament snapshot.
 
 ### `RoundProgressionService`
 
@@ -215,7 +230,7 @@ Mid-event mutation for Manage Tournament edit mode.
 
 ### `DatabaseInitializer`
 
-Not a tournament service, but it owns schema. On startup it runs the SQLite DDL (`CREATE TABLE IF NOT EXISTS` for the five tables) and, via `PRAGMA table_info`, `ALTER TABLE`s older files to add `include_third_place_match`, `is_dropped`, and the finish-count columns. See the root README for the table-by-table layout. `db/init.sql` is not applied.
+Not a tournament service, but it owns schema. On startup it runs the SQLite DDL (`CREATE TABLE IF NOT EXISTS` for the five tables) and, via `PRAGMA table_info`, `ALTER TABLE`s older files to add `include_third_place_match`, `is_dropped`, finish-count columns, `players.contact_info`, and both per-participant match beyblades columns. See the root README for the table-by-table layout. `db/init.sql` is not applied.
 
 ---
 

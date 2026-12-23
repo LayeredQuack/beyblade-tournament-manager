@@ -2,7 +2,9 @@
 <td [class.fw-bold]="match().winnerEntryId === player1EntryId()"
   [class.text-info]="match().winnerEntryId === player1EntryId()">
   <div class="d-flex flex-wrap align-items-center gap-1">
-    <span>{{ player1Name() }}</span>
+    <app-player-beyblades [playerName]="player1Name()" [tournamentId]="match().tournamentId"
+      [matchId]="match().id" [entryId]="player1EntryId()" [beyblades]="match().player1Beyblades"
+      [readOnly]="readOnly()" />
     @if (isEditing() && !readOnly()) {
     <app-point-buttons class="ms-1" ariaLabel="Blader 1 finish actions" resetTitle="Reset Blader 1 finishes & score"
       (addPoints)="addFinish(1, $event)" (resetPoints)="resetPlayerFinishes(1)" />
@@ -15,7 +17,13 @@
   [class.text-info]="player2EntryId() !== null && match().winnerEntryId === player2EntryId()"
   [class.text-secondary]="player2EntryId() === null">
   <div class="d-flex flex-wrap align-items-center gap-1">
+    @if (match().player2) {
+    <app-player-beyblades [playerName]="player2Name()" [tournamentId]="match().tournamentId"
+      [matchId]="match().id" [entryId]="player2EntryId() ?? 0" [beyblades]="match().player2Beyblades"
+      [readOnly]="readOnly()" />
+    } @else {
     <span>{{ player2Name() }}</span>
+    }
     @if (isEditing() && !readOnly() && player2EntryId() !== null) {
     <app-point-buttons class="ms-1" ariaLabel="Blader 2 finish actions" resetTitle="Reset Blader 2 finishes & score"
       (addPoints)="addFinish(2, $event)" (resetPoints)="resetPlayerFinishes(2)" />

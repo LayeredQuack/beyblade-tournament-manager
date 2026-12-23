@@ -9,6 +9,7 @@ public sealed record PlayerProfile(
     long Id,
     string Username,
     string DisplayName,
+    string? ContactInfo,
     string? ProfilePictureUrl,
     DateTimeOffset CreatedAt,
     bool IsDisabled);

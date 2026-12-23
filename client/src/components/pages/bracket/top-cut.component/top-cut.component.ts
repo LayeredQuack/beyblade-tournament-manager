@@ -30,6 +30,7 @@ import {
 } from './bracket.util';
 import { extractPlayers, initials } from './player.adapter';
 import { PointButtonsComponent } from '../../../shared/point-buttons.component';
+import { PlayerBeybladesComponent } from '../../../shared/player-beyblades/player-beyblades.component';
 import { addFinishPoints } from '../scoring.util';
 
 export interface TopCutMatchResult {
@@ -52,7 +53,7 @@ type ViewMode = 'bracket' | 'table';
 @Component({
   selector: 'app-top-cut',
   standalone: true,
-  imports: [CommonModule, NgTemplateOutlet, NgbTooltipModule, PointButtonsComponent],
+  imports: [CommonModule, NgTemplateOutlet, NgbTooltipModule, PointButtonsComponent, PlayerBeybladesComponent],
   templateUrl: './top-cut.component.html',
   styleUrl: './top-cut.component.less',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -113,6 +114,9 @@ export class TopCutComponent {
   });
 
   readonly initials = initials;
+  readonly tournamentId = computed(() =>
+    this.matches()[0]?.tournamentId ?? this.tournamentService.selectedTournamentId() ?? 0
+  );
 
   constructor() {
     effect(() => {
@@ -162,20 +166,23 @@ export class TopCutComponent {
       };
       const updated = { ...current, [side]: cleaned };
 
-      const na = updated.a === '' ? null : Number(updated.a);
-      const nb = updated.b === '' ? null : Number(updated.b);
-      if (na !== null && nb !== null && na !== nb) {
-        this.selectedSideByMatch.update((sides) => ({
-          ...sides,
-          [match.id]: na > nb ? 'A' : 'B',
-        }));
-      }
-
       return {
         ...all,
         [match.id]: updated,
       };
     });
+
+    const na = cleaned === '' ? null : Number(cleaned);
+    const otherValue = side === 'a' ? this.draftFor(match).b : this.draftFor(match).a;
+    const nb = otherValue === '' ? null : Number(otherValue);
+    if (na !== null && nb !== null && na !== nb) {
+      this.selectedSideByMatch.update((sides) => ({
+        ...sides,
+        [match.id]: na > nb ? (side === 'a' ? 'A' : 'B') : (side === 'a' ? 'B' : 'A'),
+      }));
+    } else {
+      this.selectedSideByMatch.update((sides) => ({ ...sides, [match.id]: null }));
+    }
     this.clearError(match.id);
   }
 
@@ -203,6 +210,8 @@ export class TopCutComponent {
       this.selectedSideByMatch.update((sides) => ({ ...sides, [match.id]: 'A' }));
     } else if (nextB > nextA) {
       this.selectedSideByMatch.update((sides) => ({ ...sides, [match.id]: 'B' }));
+    } else {
+      this.selectedSideByMatch.update((sides) => ({ ...sides, [match.id]: null }));
     }
 
     this.clearError(match.id);
@@ -255,27 +264,26 @@ export class TopCutComponent {
       return false;
     }
     const { a, b } = this.draftFor(match);
-    const chosenSide = this.selectedSideByMatch()[match.id] ?? null;
-    if (a === '' || b === '') {
-      return chosenSide !== null;
-    }
+    if (a === '' || b === '') return false;
     const na = Number(a);
     const nb = Number(b);
+    const selectedSide = this.selectedSideByMatch()[match.id];
+    const hasTieWinner = selectedSide === 'A' || selectedSide === 'B';
     return (
       Number.isFinite(na) &&
       Number.isFinite(nb) &&
       na >= 0 &&
       nb >= 0 &&
-      (na !== nb || chosenSide !== null)
+      (na !== nb || hasTieWinner)
     );
   }
 
   confirm(match: BracketMatch): void {
     if (!this.canConfirm(match)) {
       const { a, b } = this.draftFor(match);
-      let message = 'Enter scores or use +3 / +2 / +1 buttons, and pick a winner if tied.';
-      if (a === '' || b === '') {
-        message = 'Enter both scores or select a winner first.';
+      let message = 'Enter both scores before advancing this match.';
+      if (a !== '' && b !== '' && Number(a) === Number(b)) {
+        message = 'Select a winner for the tied score before advancing.';
       }
       this.errorByMatch.update((e) => ({ ...e, [match.id]: message }));
       return;
@@ -295,32 +303,16 @@ export class TopCutComponent {
     this.persistAndEmit(match, scoreA, scoreB, winner);
   }
 
-  pickWinner(match: BracketMatch, side: 'A' | 'B'): void {
-    if (match.locked || match.backendMatchId === null || this.isPending(match) || !match.slotA.player || !match.slotB.player) {
-      return;
-    }
-    const draft = this.draftFor(match);
-    let scoreA = draft.a === '' ? 0 : Math.max(0, Number(draft.a) || 0);
-    let scoreB = draft.b === '' ? 0 : Math.max(0, Number(draft.b) || 0);
+  needsTieBreak(match: BracketMatch): boolean {
+    const { a, b } = this.draftFor(match);
+    return a !== '' && b !== '' && Number.isFinite(Number(a)) && Number.isFinite(Number(b)) && Number(a) === Number(b);
+  }
 
-    if (scoreA === scoreB) {
-      scoreA = side === 'A' ? 1 : 0;
-      scoreB = side === 'B' ? 1 : 0;
-    } else if ((side === 'A' && scoreA < scoreB) || (side === 'B' && scoreB < scoreA)) {
-      const temp = scoreA;
-      scoreA = scoreB;
-      scoreB = temp;
-    }
-
-    this.selectedSideByMatch.update((sides) => ({ ...sides, [match.id]: side }));
-    this.draftScores.update((all) => ({
-      ...all,
-      [match.id]: { a: String(scoreA), b: String(scoreB) },
-    }));
-
+  onTieWinnerChange(match: BracketMatch, side: string): void {
+    if (match.locked || this.isPending(match) || !this.needsTieBreak(match)) return;
+    const selected: 'A' | 'B' | null = side === 'A' || side === 'B' ? side : null;
+    this.selectedSideByMatch.update((sides) => ({ ...sides, [match.id]: selected }));
     this.clearError(match.id);
-    const winner = side === 'A' ? match.slotA.player : match.slotB.player;
-    this.persistAndEmit(match, scoreA, scoreB, winner);
   }
 
   private persistAndEmit(

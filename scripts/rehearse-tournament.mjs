@@ -95,7 +95,20 @@ class Server {
 }
 
 class Client {
+  /** Logged in as the operator. The first one sets the PIN, as on the host computer. */
   static async open(server) {
+    const client = await Client.watch(server);
+    if (server.token) {
+      const access = await client.ok('operator-resume', { token: server.token });
+      check(access.isOperator, 'The operator was not logged back in');
+    } else {
+      server.token = (await client.ok('set-operator-pin', { pin: '2468', name: 'Rehearsal' })).token;
+    }
+    return client;
+  }
+
+  /** A player's phone or the big screen: no PIN. */
+  static async watch(server) {
     const client = new Client();
     client.pending = new Map();
     client.unsolicited = [];
@@ -148,9 +161,9 @@ class Client {
     return reply.payload.message;
   }
 
-  async start(count, swissRoundsTotal, topCutSize, includeThirdPlaceMatch = true, prefix = 'blader') {
+  async start(count, swissRoundsTotal, topCutSize, includeThirdPlaceMatch = true, prefix = 'blader', stadiumCount = 2) {
     const created = await this.ok('start-tournament', {
-      name: `Rehearsal ${count}p`, swissRoundsTotal, topCutSize, includeThirdPlaceMatch,
+      name: `Rehearsal ${count}p`, swissRoundsTotal, topCutSize, includeThirdPlaceMatch, stadiumCount,
       players: Array.from({ length: count }, (_, i) => ({ username: `${prefix}${i + 1}`, displayName: `${prefix} ${i + 1}` })),
     });
     return this.state(created.tournamentId);
@@ -168,6 +181,17 @@ class Client {
 
   async drop(snapshot, entryId) {
     return (await this.ok('drop-tournament-player', { tournamentId: snapshot.tournament.id, entryId })).tournament;
+  }
+
+  async changes(tournamentId) {
+    return (await this.ok('get-tournament-changes', { tournamentId })).changes;
+  }
+
+  /** Takes back the newest change. Returns null if there is nothing left to undo. */
+  async undo(tournamentId) {
+    const newest = (await this.changes(tournamentId)).find((change) => change.canUndo);
+    if (!newest) return null;
+    return (await this.ok('undo-tournament-change', { tournamentId, changeId: newest.id })).tournament;
   }
 
   close() { this.ws.close(); }
@@ -196,6 +220,11 @@ function assertNotStalled(snap, context) {
   const done = snap.tournament.status === 'Completed';
   check(done || open(snap).length > 0,
     `STALLED (${context}): status ${snap.tournament.status} round ${snap.tournament.currentRound} with no playable match`);
+  // The stadium board must always send someone to a stadium, and never two matches to the same one.
+  const stadiums = open(snap).map((m) => m.stadium).filter((stadium) => stadium !== null);
+  check(done || stadiums.length > 0, `Nobody was called to a stadium (${context})`);
+  check(new Set(stadiums).size === stadiums.length && stadiums.every((n) => n >= 1 && n <= snap.tournament.stadiumCount),
+    `Stadiums are double-booked (${context}): ${stadiums}`);
 }
 
 async function playUntil(client, snap, random, stop = () => false) {
@@ -278,10 +307,52 @@ function rematches(snap) {
 
 const toTopCut = (client, snap, random) => playUntil(client, snap, random, (s) => s.tournament.status === 'TopCut');
 
+async function fuzz(server, firstSeed, lastSeed) {
+  const client = await Client.open(server);
+  const deadline = Date.now() + 25000;
+  let runs = 0;
+  for (let seed = firstSeed; seed <= lastSeed && Date.now() < deadline; seed++, runs++) {
+    const random = rng(seed * 7919);
+    const count = 3 + Math.floor(random() * 16);
+    const swiss = Math.floor(random() * 5);
+    const cut = swiss === 0 ? count : random() < 0.2 ? 0 : 2 + Math.floor(random() * (count - 1));
+    let snap = await client.start(count, swiss, cut, random() < 0.5);
+    try {
+      for (let step = 0; snap.tournament.status !== 'Completed'; step++) {
+        check(step < 500, 'never finished');
+        assertNotStalled(snap, `step ${step}`);
+        const active = snap.players.filter((p) => !p.isDropped);
+        const roll = random();
+        if (roll < 0.02) {
+          for (let i = 0; i < 1 + Math.floor(random() * 6); i++) snap = (await client.undo(snap.tournament.id)) ?? snap;
+        } else if (roll < 0.06 && active.length > 1) {
+          snap = await client.drop(snap, active[Math.floor(random() * active.length)].entryId);
+        } else if (roll < 0.15) {
+          const done = snap.matches.filter((m) => m.isCompleted && m.player2);
+          if (done.length === 0) continue;
+          const m = done[Math.floor(random() * done.length)];
+          const [a, b] = randomScore(random);
+          const reply = await client.raw('record-match-result', { tournamentId: snap.tournament.id, matchId: m.id, player1Points: a, player2Points: b });
+          check(reply.type !== 'error' || reply.payload.code === 'INVALID_STATE', `Unexpected ${reply.payload.code}: ${reply.payload.message}`);
+          snap = await client.state(snap.tournament.id);
+        } else {
+          const choices = open(snap);
+          snap = await client.record(choices[Math.floor(random() * choices.length)], ...randomScore(random));
+        }
+      }
+    } catch (error) {
+      throw new Error(`seed ${seed} (${count}p, ${swiss} swiss, cut ${cut}): ${error.message}`);
+    }
+  }
+  auditDatabase(server.db);
+  check(runs === lastSeed - firstSeed + 1, `Too slow: only ${runs} tournaments in 25 seconds`);
+  return `${runs} random tournaments`;
+}
+
 const scenarios = {
   async 'tomorrow: 12 players, 3 swiss, top 8, with spectators'(server) {
     const operator = await Client.open(server);
-    const viewers = await Promise.all([1, 2, 3].map(() => Client.open(server)));
+    const viewers = await Promise.all([1, 2, 3].map(() => Client.watch(server)));
     const runs = 25;
     for (let run = 1; run <= runs; run++) {
       const random = rng(run);
@@ -393,43 +464,107 @@ const scenarios = {
     auditDatabase(server.db);
   },
 
-  async 'fuzz: random formats, results, corrections and drops'(server) {
+  'fuzz 1: random formats, results, corrections, drops and undos': (server) => fuzz(server, 1, 50),
+  'fuzz 2: random formats, results, corrections, drops and undos': (server) => fuzz(server, 51, 100),
+  'fuzz 3: random formats, results, corrections, drops and undos': (server) => fuzz(server, 101, 150),
+
+  async 'undo: a whole event is taken back step by step, then played again'(server) {
     const client = await Client.open(server);
-    const deadline = Date.now() + 25000;
-    let runs = 0;
-    for (let seed = 1; seed <= 150 && Date.now() < deadline; seed++, runs++) {
-      const random = rng(seed * 7919);
-      const count = 3 + Math.floor(random() * 16);
-      const swiss = Math.floor(random() * 5);
-      const cut = swiss === 0 ? count : random() < 0.2 ? 0 : 2 + Math.floor(random() * (count - 1));
-      let snap = await client.start(count, swiss, cut, random() < 0.5);
-      try {
-        for (let step = 0; snap.tournament.status !== 'Completed'; step++) {
-          check(step < 500, 'never finished');
-          assertNotStalled(snap, `step ${step}`);
-          const active = snap.players.filter((p) => !p.isDropped);
-          const roll = random();
-          if (roll < 0.05 && active.length > 1) {
-            snap = await client.drop(snap, active[Math.floor(random() * active.length)].entryId);
-          } else if (roll < 0.15) {
-            const done = snap.matches.filter((m) => m.isCompleted && m.player2);
-            if (done.length === 0) continue;
-            const m = done[Math.floor(random() * done.length)];
-            const [a, b] = randomScore(random);
-            const reply = await client.raw('record-match-result', { tournamentId: snap.tournament.id, matchId: m.id, player1Points: a, player2Points: b });
-            check(reply.type !== 'error' || reply.payload.code === 'INVALID_STATE', `Unexpected ${reply.payload.code}: ${reply.payload.message}`);
-            snap = await client.state(snap.tournament.id);
-          } else {
-            const choices = open(snap);
-            snap = await client.record(choices[Math.floor(random() * choices.length)], ...randomScore(random));
-          }
-        }
-      } catch (error) {
-        throw new Error(`seed ${seed} (${count}p, ${swiss} swiss, cut ${cut}): ${error.message}`);
-      }
+    const watcher = await Client.watch(server);
+    const random = rng(4242);
+    let snap = await client.start(12, 3, 8, true);
+    const history = [];
+    while (snap.tournament.status !== 'Completed') {
+      history.push(JSON.stringify(snap));
+      snap = history.length === 5
+        ? await client.drop(snap, open(snap)[0].player1.entryId)
+        : await client.record(open(snap)[0], ...randomScore(random));
     }
+    const steps = history.length;
+    while (history.length > 0) {
+      snap = await client.undo(snap.tournament.id);
+      check(JSON.stringify(snap) === history.pop(), `Undo did not restore step ${history.length}`);
+      if (history.length % 6 === 0) auditDatabase(server.db);
+    }
+    check((await client.undo(snap.tournament.id)) === null, 'The start of an event cannot be undone');
+    await sleep(50);
+    check(JSON.stringify(watcher.latest.get(snap.tournament.id)) === JSON.stringify(snap), 'A spectator missed an undo');
+    await playUntil(client, snap, random);
     auditDatabase(server.db);
-    return `${runs} random tournaments`;
+    return `${steps} changes`;
+  },
+
+  async 'backups: restore an earlier round and carry on, even after a restart'(server) {
+    let client = await Client.open(server);
+    const watcher = await Client.watch(server);
+    const random = rng(31);
+    let snap = await client.start(12, 3, 8, true);
+    const id = snap.tournament.id;
+    snap = await playUntil(client, snap, random, (s) => s.tournament.currentRound === 3);
+    const roundThree = JSON.stringify(snap);
+    await playUntil(client, snap, random);
+    const { backups } = await client.ok('get-backups', {});
+    check(backups.length === 7, `Expected a backup per round and one at the end, found ${backups.length}`);
+    const backup = backups.find((item) => item.label.endsWith('Swiss round 3'));
+
+    await client.ok('restore-backup', { fileName: backup.fileName });
+    check(JSON.stringify(await client.state(id)) === roundThree, 'The restored event is not the one that was backed up');
+    await sleep(50);
+    check(watcher.unsolicited.some((message) => message.type === 'data-restored'), 'Other screens were not told to reload');
+    await server.kill('SIGKILL');
+    await server.launch();
+    client = await Client.open(server);
+    check(JSON.stringify(await client.state(id)) === roundThree, 'The restored event did not survive a restart');
+    await playUntil(client, await client.state(id), random);
+    auditDatabase(server.db);
+
+    const url = `http://127.0.0.1:${server.port}/api/backups/${encodeURIComponent(backup.fileName)}`;
+    check((await fetch(url)).status === 401, 'Backups hold phone numbers and must not be public');
+    const file = await fetch(url, { headers: { 'X-Operator-Token': server.token } });
+    check(Buffer.from(await file.arrayBuffer()).subarray(0, 15).toString() === 'SQLite format 3', 'The download is not a database');
+  },
+
+  async 'players: can watch everything and change nothing'(server) {
+    const operator = await Client.open(server);
+    const player = await Client.watch(server);
+    const snap = await operator.start(12, 3, 8);
+    const [m] = open(snap);
+    const { players } = await operator.ok('get-players', { limit: 1 });
+    const { id: playerId } = players[0].player;
+    await operator.ok('update-player', { playerId, displayName: 'Kai', contactInfo: '555-0100' });
+    const tournamentId = snap.tournament.id;
+    const attempts = {
+      'record-match-result': { tournamentId, matchId: m.id, player1Points: 4, player2Points: 0 },
+      'drop-tournament-player': { tournamentId, entryId: m.player1.entryId },
+      'start-tournament': { name: 'Mine', swissRoundsTotal: 0, topCutSize: 2, players: [{ username: 'aa', displayName: 'A' }, { username: 'bb', displayName: 'B' }] },
+      'update-player': { playerId, displayName: 'Hacked' },
+      'get-tournament-changes': { tournamentId },
+      'get-backups': {},
+    };
+    for (const [type, payload] of Object.entries(attempts)) await player.fails(type, payload, 'OPERATOR_ONLY');
+    await player.ok('get-players', { limit: 100 });
+    await player.ok('get-blader-profile', { playerId });
+    const upload = await fetch(`http://127.0.0.1:${server.port}/api/uploads/profile-picture`, { method: 'POST' });
+    check(upload.status === 401, 'Photos can be uploaded without the PIN');
+
+    // Another website that is open on the host computer must not be able to set the PIN.
+    const accept = (origin) => new Promise((resolve) => {
+      const socket = net.connect(server.port, '127.0.0.1');
+      let received = '';
+      socket.on('data', (data) => {
+        received += data.toString('latin1');
+        const found = /"canSetPin":(true|false)/.exec(received);
+        if (found) { socket.destroy(); resolve(found[1] === 'true'); }
+      });
+      socket.write(`GET /ws HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: ${origin}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: ${randomBytes(16).toString('base64')}\r\nSec-WebSocket-Version: 13\r\n\r\n`);
+    });
+    check(await accept(`http://localhost:${server.port}`), 'The host computer cannot set the PIN');
+    check(!(await accept('https://example.com')), 'Another website could set the PIN');
+
+    for (let i = 0; i < 5; i++) await player.fails('operator-login', { pin: '1111' }, 'INVALID_STATE');
+    check((await player.fails('operator-login', { pin: '2468' })).includes('Too many'), 'PIN guessing is not slowed down');
+    check(JSON.stringify(await player.state(tournamentId)) === JSON.stringify(await operator.state(tournamentId)), 'A player changed something');
+    check(!player.unsolicited.concat([...player.latest.values()]).some((x) => JSON.stringify(x).includes('555-0100')), 'A phone number leaked');
   },
 
   async 'large messages: long combo lists and big rosters'(server) {
@@ -466,7 +601,8 @@ const scenarios = {
   },
 
   async 'two operators: simultaneous results, every screen converges'(server) {
-    const clients = await Promise.all(Array.from({ length: 6 }, () => Client.open(server)));
+    const clients = [await Client.open(server)];
+    while (clients.length < 6) clients.push(await Client.open(server));
     for (let run = 1; run <= 8; run++) {
       const random = rng(run + 500);
       let snap = await clients[0].start(12, 3, 8, true);
@@ -557,6 +693,6 @@ async function worker() {
   }
 }
 
-await Promise.all(Array.from({ length: 4 }, worker));
+await Promise.all(Array.from({ length: 5 }, worker));
 console.log(failures ? `\n${failures} scenario(s) failed` : '\nAll scenarios passed');
 process.exit(failures ? 1 : 0);

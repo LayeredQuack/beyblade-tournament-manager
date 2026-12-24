@@ -28,7 +28,7 @@ pipeline {
         stage('Install client dependencies') {
             steps {
                 dir('client') {
-                    sh 'npm install --legacy-peer-deps'
+                    sh 'npm ci'
                 }
             }
         }
@@ -44,6 +44,30 @@ pipeline {
                 dir('client') {
                     sh 'npm run build -- --configuration production'
                 }
+            }
+        }
+
+        stage('Test') {
+            parallel {
+                stage('Server tests') {
+                    steps {
+                        sh 'dotnet test server/BeybladeTournamentServer.Tests -p:SkipTypeGen=true --output "$WORKSPACE_TMP/server-tests"'
+                    }
+                }
+                stage('Client tests') {
+                    steps {
+                        dir('client') {
+                            sh 'npm test -- --watch=false'
+                        }
+                    }
+                }
+            }
+        }
+
+        stage('Tournament rehearsal') {
+            steps {
+                sh 'npm run server:build'
+                sh 'npm run rehearse'
             }
         }
 

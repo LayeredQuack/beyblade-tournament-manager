@@ -251,6 +251,27 @@ public sealed class MatchResultServiceIntegrationTests
     Assert.Equal(statsBefore, await fixture.GetEntryStatsAsync(match.Player1EntryId));
   }
 
+  [Fact]
+  public async Task CorrectingOnlyAnEarlierScore_DoesNotReviveAPlayerWhoLostLater()
+  {
+    await using var fixture = await TournamentFixture.CreateAsync(playerCount: 8, swissRounds: 0, topCutSize: 8);
+    var quarterfinals = await fixture.GetMatchesAsync("TopCut", 1);
+    foreach (var match in quarterfinals) await RecordAsync(match, 4, 1);
+    var semifinal = (await fixture.GetMatchesAsync("TopCut", 2))[0];
+    await RecordAsync(semifinal, 0, 4);
+    Assert.True(await fixture.IsEntryEliminatedAsync(semifinal.Player1EntryId));
+
+    // Same winner, corrected score, in the quarterfinal that player won earlier.
+    await RecordAsync(quarterfinals.Single(match => match.Player1EntryId == semifinal.Player1EntryId), 5, 2);
+
+    Assert.True(await fixture.IsEntryEliminatedAsync(semifinal.Player1EntryId));
+    Assert.False(await fixture.IsEntryEliminatedAsync(semifinal.Player2EntryId));
+
+    Task RecordAsync(OpeningMatch match, int player1Points, int player2Points) =>
+        fixture.MatchResults.RecordMatchResultAsync(new RecordMatchResultRequestPayload(
+            fixture.TournamentId, match.MatchId, player1Points, player2Points));
+  }
+
   private sealed class TournamentFixture : IAsyncDisposable
   {
     private readonly string _directory;

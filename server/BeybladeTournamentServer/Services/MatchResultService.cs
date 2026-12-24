@@ -318,7 +318,7 @@ public sealed class MatchResultService
       if (string.Equals(stage, MatchStageValues.TopCut, StringComparison.OrdinalIgnoreCase))
       {
         await SynchronizeKnockoutEliminationAsync(
-            connection, tx, request.TournamentId, player1EntryId, p2Id, winnerEntryId, cancellationToken);
+            connection, tx, request.TournamentId, player1EntryId, p2Id, cancellationToken);
       }
 
       await using (var ensureLifetimeRowsCmd = new SqliteCommand(
@@ -486,29 +486,35 @@ public sealed class MatchResultService
     return Convert.ToInt32(await command.ExecuteScalarAsync(cancellationToken)) != 0;
   }
 
+  /// <summary>
+  /// A knockout player is out once they have lost any top-cut match. Checking every match, not just
+  /// the one being saved, keeps a later loss in place when an earlier score is corrected.
+  /// </summary>
   private static async Task SynchronizeKnockoutEliminationAsync(
       SqliteConnection connection,
       SqliteTransaction tx,
       long tournamentId,
       long player1EntryId,
       long player2EntryId,
-      long winnerEntryId,
       CancellationToken cancellationToken)
   {
     await using var command = new SqliteCommand(
         """
         UPDATE tournament_entries
-        SET is_eliminated = CASE
-            WHEN is_dropped = 1 THEN 1
-            WHEN id = @winnerEntryId THEN 0
-            ELSE 1
-        END
+        SET is_eliminated = is_dropped = 1 OR EXISTS (
+            SELECT 1 FROM matches
+            WHERE tournament_id = @tournamentId
+              AND stage = @topCut
+              AND is_completed = 1
+              AND winner_entry_id <> tournament_entries.id
+              AND tournament_entries.id IN (matches.player1_entry_id, matches.player2_entry_id)
+        )
         WHERE tournament_id = @tournamentId
           AND id IN (@player1EntryId, @player2EntryId);
         """,
         connection,
         tx);
-    command.Parameters.AddWithValue("@winnerEntryId", winnerEntryId);
+    command.Parameters.AddWithValue("@topCut", MatchStageValues.TopCut);
     command.Parameters.AddWithValue("@tournamentId", tournamentId);
     command.Parameters.AddWithValue("@player1EntryId", player1EntryId);
     command.Parameters.AddWithValue("@player2EntryId", player2EntryId);

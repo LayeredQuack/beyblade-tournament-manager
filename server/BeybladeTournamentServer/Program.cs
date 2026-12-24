@@ -13,6 +13,7 @@ builder.Services.AddSingleton<DatabaseInitializer>();
 builder.Services.AddSingleton<TournamentFormatPlanner>();
 builder.Services.AddSingleton<SwissPairingEngine>();
 builder.Services.AddSingleton<SingleEliminationBracketEngine>();
+builder.Services.AddSingleton<TournamentProgression>();
 builder.Services.AddSingleton<TournamentDbAccess>();
 builder.Services.AddSingleton<TournamentQueryService>();
 builder.Services.AddSingleton<TournamentLifecycleService>();

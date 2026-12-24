@@ -396,8 +396,7 @@ public sealed class TournamentRestIntegrationTests
             var progression = new RoundProgressionService(
                 db,
                 query,
-                swiss,
-                bracket,
+                new TournamentProgression(swiss, bracket),
                 loggerFactory.CreateLogger<RoundProgressionService>());
             var lifecycle = new TournamentLifecycleService(
                 db,

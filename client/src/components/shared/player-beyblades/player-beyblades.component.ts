@@ -92,13 +92,19 @@ export class PlayerBeybladesComponent {
   /** Closes only once the combo is saved, so nothing typed is lost if it is not. */
   protected async save(popover: NgbPopover): Promise<void> {
     if (this.readOnly() || this.isSaving()) return;
+    const value = this.draftBeyblades().trim();
+    if (value === this.currentBeyblades()) {
+      this.cancelEdit(popover);
+      return;
+    }
+
     this.isSaving.set(true);
     this.errorMessage.set(null);
     const result = await this.tournamentService.updateMatchBeyblades({
       tournamentId: this.tournamentId(),
       matchId: this.matchId(),
       entryId: this.entryId(),
-      beyblades: this.draftBeyblades().trim(),
+      beyblades: value,
     });
     this.isSaving.set(false);
 

@@ -46,21 +46,22 @@ public static class SocketEndpoint
         using var webSocket = await context.WebSockets.AcceptWebSocketAsync();
         logger.LogInformation("Angular client connected via WebSocket");
 
-        var disconnected = context.RequestAborted;
+        // Stop listening when the server shuts down; otherwise it waits for every open browser.
+        using var listening = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, stopping);
         var connectionId = connections.Register(webSocket);
         try
         {
-            await GreetAsync(connections, connectionId, restTarget, disconnected);
+            await GreetAsync(connections, connectionId, restTarget, listening.Token);
 
-            while (await ReceiveTextAsync(webSocket, logger, disconnected) is { } message)
+            while (await ReceiveTextAsync(webSocket, logger, listening.Token) is { } message)
             {
                 logger.LogInformation("Received from Angular: {Message}", message);
-                await router.RouteAsync(connectionId, message, disconnected, stopping);
+                await router.RouteAsync(connectionId, message, listening.Token, stopping);
             }
         }
-        catch (OperationCanceledException) when (disconnected.IsCancellationRequested)
+        catch (OperationCanceledException) when (listening.IsCancellationRequested)
         {
-            // Expected when the client disconnects or the request is aborted.
+            // Expected when the client disconnects or the server is stopping.
         }
         catch (WebSocketException ex)
         {

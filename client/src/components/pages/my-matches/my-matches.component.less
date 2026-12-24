@@ -1,0 +1,78 @@
+:host { display: block; }
+
+.me {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  margin-bottom: 1.1rem;
+
+  > div { flex: 1; min-width: 0; line-height: 1.15; }
+  strong { display: block; color: var(--arena-text-bright); font-family: var(--arena-display); font-size: 1.6rem; font-weight: 400; overflow-wrap: anywhere; }
+  span { color: var(--arena-muted); }
+}
+
+.columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));
+  gap: 1.5rem;
+  margin-bottom: 1.75rem;
+}
+
+dl {
+  display: flex;
+  margin: 1.2rem 0 0;
+
+  div { flex: 1; }
+  dt { color: var(--arena-muted); font-weight: 700; }
+  dd { margin: 0; color: var(--arena-text-bright); font-size: 1.9rem; font-weight: 800; line-height: 1.1; }
+  small { color: var(--arena-muted); font-weight: 500; }
+}
+
+.results, .pick {
+  padding: 1.1rem 1.2rem 1.3rem;
+  background: var(--arena-surface);
+  border: var(--arena-card-border);
+  box-shadow: var(--arena-card-shadow);
+
+  h2 { font-size: 1.35rem; }
+  a:not(.btn) { color: var(--arena-accent); font-weight: 700; }
+}
+
+.pick { margin-bottom: 1.75rem; }
+
+ul { margin: 0 0 1rem; padding: 0; list-style: none; }
+li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.5rem;
+  padding: 0.5rem 0;
+  border-top: 1px solid var(--arena-border);
+  font-size: 1.2rem;
+}
+.outcome { min-width: 5.5rem; color: var(--arena-muted); font-weight: 800; }
+.won .outcome { color: var(--arena-gold-text); }
+.stage { margin-left: auto; color: var(--arena-muted); }
+
+.names {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr));
+  gap: 0.6rem;
+
+  button {
+    display: flex;
+    align-items: center;
+    gap: 0.7rem;
+    min-width: 0;
+    padding: 0.6rem 0.8rem;
+    color: var(--arena-text-bright);
+    background: var(--arena-surface-2);
+    border: 2px solid var(--arena-input-border);
+    font-size: 1.3rem;
+    font-weight: 700;
+    text-align: left;
+    overflow-wrap: anywhere;
+
+    &:hover { border-color: #ffc72e; }
+    &:focus-visible { outline: 3px solid var(--arena-focus); outline-offset: 2px; }
+  }
+}

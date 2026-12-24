@@ -25,6 +25,7 @@ describe("TournamentService", () => {
       includeThirdPlaceMatch: false,
       championName: null,
       shouldPostRestUpdates: false,
+      stadiumCount: 1,
     };
   }
 
@@ -154,5 +155,14 @@ describe("TournamentService", () => {
 
     service.selectTournament(2);
     expect(service.currentTournament()).toBeNull();
+  });
+
+  it("never skips Swiss on its own when the top cut is larger than the roster", async () => {
+    const players = ["a1", "b2", "c3"].map((username) => ({ username, displayName: username }));
+
+    const result = await service.startTournament({ name: "Cup", swissRoundsTotal: 3, topCutSize: 8, players });
+
+    expect(result).toEqual({ ok: false, message: expect.stringContaining("at least 8 bladers") });
+    expect(sendJson).not.toHaveBeenCalledWith(expect.objectContaining({ type: SocketMessageTypes.startTournament }));
   });
 });

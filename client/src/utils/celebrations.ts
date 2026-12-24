@@ -40,6 +40,9 @@ export function detectCelebrations(
   const oldChampion = podiumOf(previous)?.champion.entryId ?? null;
   if (crown?.kind === 'champion' && crown.podium.champion.entryId !== oldChampion) return [crown];
 
+  // The final was taken back: the event is running again, which is nothing to cheer about.
+  if (previous.tournament.status === 'Completed') return [];
+
   const celebrations: Celebration[] = [];
   const stages = tournamentStages(next);
   const before = new Map(previous.matches.map((match) => [match.id, match]));

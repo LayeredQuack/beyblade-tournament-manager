@@ -46,6 +46,8 @@ describe('celebrations', () => {
     ]);
     expect(kinds(snapshot('TopCut', 2, finals), done)).toEqual(['champion']);
     expect(kinds(done, done)).toEqual([]);
+    // Undoing the final puts it back on the bracket without any fanfare.
+    expect(kinds(done, snapshot('TopCut', 2, finals))).toEqual([]);
     expect(podiumOf(done)).toMatchObject({ champion: { entryId: 3 }, runnerUp: { entryId: 1 }, third: { entryId: 4 } });
     expect(championCelebration(snapshot('TopCut', 2, finals))).toBeNull();
   });

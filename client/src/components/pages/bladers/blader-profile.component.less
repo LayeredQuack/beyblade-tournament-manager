@@ -1,0 +1,48 @@
+:host { display: block; }
+
+a { color: var(--arena-accent); font-weight: 700; }
+.back { display: inline-block; margin-bottom: 1rem; }
+
+header {
+  display: flex;
+  align-items: center;
+  gap: 1.4rem;
+  margin-bottom: 1.4rem;
+
+  app-player-avatar { --avatar-size: clamp(5rem, 18vw, 8rem); }
+  h1 { margin: 0; color: var(--arena-text-bright); font-family: var(--arena-display); font-size: clamp(1.9rem, 6vw, 3.2rem); line-height: 1.1; overflow-wrap: anywhere; }
+  p { margin: 0; }
+  .titles { color: var(--arena-gold-text); font-size: 1.4rem; font-weight: 800; }
+}
+
+.numbers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.8rem 2.4rem;
+  margin: 0 0 1.75rem;
+
+  dt { color: var(--arena-muted); font-weight: 700; }
+  dd { margin: 0; color: var(--arena-text-bright); font-size: 2rem; font-weight: 800; line-height: 1.1; }
+}
+
+.columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
+  gap: 1.5rem;
+}
+.wide { grid-column: 1 / -1; }
+
+section {
+  min-width: 0;
+  overflow-x: auto;
+  background: var(--arena-surface);
+  border: var(--arena-card-border);
+  box-shadow: var(--arena-card-shadow);
+}
+
+h2 { margin: 0; padding: 0.8rem 1rem 0.4rem; font-size: 1.35rem; }
+table { width: 100%; font-size: 1.15rem; }
+th { padding: 0.25rem 1rem; color: var(--arena-muted); }
+td { padding: 0.45rem 1rem; border-top: 1px solid var(--arena-border); overflow-wrap: anywhere; }
+.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.champion { color: var(--arena-gold-text); font-weight: 800; }

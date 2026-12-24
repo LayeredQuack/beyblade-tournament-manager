@@ -41,6 +41,7 @@
       }
     } @else {
       <span class="versus" aria-hidden="true">VS</span>
+      @if (match().stadium; as stadium) { <span class="stadium">Stadium {{ stadium }}</span> }
       @if (canEdit()) {
         <button type="button" class="btn btn-primary btn-sm" [attr.aria-label]="'Enter result of ' + player1Name() + ' versus ' + player2Name()"
           (click)="enterEdit()">Enter result</button>

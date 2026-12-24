@@ -1,0 +1,77 @@
+<h1 class="visually-hidden">My matches</h1>
+
+@if (activeTournaments().length > 1) {
+  <app-active-tournament-selector [tournaments]="activeTournaments()" [selectedTournamentId]="selectedTournamentId()"
+    [showOpenBracket]="false" (tournamentSelected)="selectTournament($event)" />
+}
+
+@if (snapshot(); as event) {
+  @if (me(); as player) {
+    <div class="me">
+      <app-player-avatar [url]="player.profilePictureUrl" [name]="player.displayName" size="lg" />
+      <div>
+        <strong>{{ player.displayName }}</strong>
+        <span>{{ event.tournament.name }}</span>
+      </div>
+      <button type="button" class="btn btn-outline-secondary btn-sm" (click)="choose(null)">Not you?</button>
+    </div>
+
+    <div class="columns">
+      <div>
+        <app-blader-status [snapshot]="event" [entryId]="player.entryId" />
+
+        @if (standing(); as mine) {
+          <dl>
+            <div><dt>Place</dt><dd>{{ mine.place }}<small> of {{ mine.of }}</small></dd></div>
+            <div><dt>Won–lost</dt><dd>{{ mine.wins }}–{{ mine.losses }}</dd></div>
+            <div><dt>Points</dt><dd>{{ mine.pointsGiven }}<small> scored</small></dd></div>
+          </dl>
+        }
+      </div>
+
+      <section class="results" aria-labelledby="results-title">
+        <h2 id="results-title">Your results</h2>
+        <ul>
+          @for (result of results(); track result.id) {
+            <li [class.won]="result.won">
+              @if (result.opponent; as opponent) {
+                <span class="outcome">{{ result.won ? 'Won' : 'Lost' }} {{ result.score }}</span>
+                <span>against <a [routerLink]="['/bladers', opponent.playerId]">{{ opponent.displayName }}</a></span>
+              } @else {
+                <span class="outcome">Bye</span>
+              }
+              <span class="stage">{{ result.stage }}</span>
+            </li>
+          } @empty {
+            <li>Nothing yet. Your first battle is still to come.</li>
+          }
+        </ul>
+        <a class="btn btn-outline-secondary btn-sm" [routerLink]="['/bladers', player.playerId]">Your career</a>
+      </section>
+    </div>
+  } @else {
+    <section class="pick" aria-labelledby="pick-title">
+      <h2 id="pick-title">Who are you?</h2>
+      <p>Tap your name to see your next opponent, your stadium and your results. This phone remembers it.</p>
+      <div class="names">
+        @for (player of roster(); track player.entryId) {
+          <button type="button" (click)="choose(player)">
+            <app-player-avatar [url]="player.profilePictureUrl" [name]="player.displayName" aria-hidden="true" />
+            {{ player.displayName }}
+          </button>
+        }
+      </div>
+      <p class="mt-3">Just watching? <a routerLink="/bracket">See every match live</a></p>
+    </section>
+  }
+
+  <app-stadium-board [snapshot]="event" />
+} @else if (connected() && activeTournaments().length === 0) {
+  <section class="pick idle">
+    <h2>No tournament is running</h2>
+    <p>Keep this page open. It fills in by itself as soon as the operator starts one.</p>
+    <a class="btn btn-outline-secondary" routerLink="/history">Hall of Champions</a>
+  </section>
+} @else {
+  <p role="status">Loading the tournament…</p>
+}

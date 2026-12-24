@@ -43,6 +43,8 @@ export const testMatch = (
   player2OnePointFinishes: 0,
   player1Beyblades: '',
   player2Beyblades: '',
+  stadium: null,
+  queuePosition: null,
 });
 
 export const testSnapshot = (
@@ -64,6 +66,7 @@ export const testSnapshot = (
     includeThirdPlaceMatch: true,
     championName: null,
     shouldPostRestUpdates: false,
+    stadiumCount: 1,
     ...overrides,
   },
   players: [1, 2, 3, 4].map(testPlayer),

@@ -15,7 +15,8 @@ export class SoundService {
   private master: GainNode | null = null;
   private board: SoundBoard | null = null;
 
-  readonly enabled = signal(true);
+  /** Off by default on phones and tablets, or every player's pocket would cheer at once. */
+  readonly enabled = signal(!this.window?.matchMedia?.('(pointer: coarse)').matches);
   readonly volume = signal(0.8);
   /** Browsers keep audio locked until the first click or key press on the page. */
   readonly unlocked = signal(false);

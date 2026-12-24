@@ -42,9 +42,9 @@ export class SwissRowComponent {
   });
 
   constructor() {
-    // The opponent dropped while the score was being entered, so there is nothing left to enter.
+    // The opponent dropped, or the operator logged out, while the score was being entered.
     effect(() => {
-      if (this.isBye()) this.entry.set(null);
+      if (!this.canEdit()) this.entry.set(null);
     });
   }
 

@@ -1,0 +1,79 @@
+<a class="back" routerLink="/bladers">All bladers</a>
+
+@if (profile(); as career) {
+  <header>
+    <app-player-avatar [url]="career.player.player.profilePictureUrl" [name]="career.player.player.displayName" size="xl" />
+    <div>
+      <h1>{{ career.player.player.displayName }}</h1>
+      @if (career.player.record.tournamentsWon > 0) {
+        <p class="titles">{{ career.player.record.tournamentsWon }} {{ career.player.record.tournamentsWon === 1 ? 'title' : 'titles' }}</p>
+      }
+      <p>{{ career.player.record.tournamentsPlayed }} {{ career.player.record.tournamentsPlayed === 1 ? 'tournament' : 'tournaments' }} played</p>
+    </div>
+  </header>
+
+  <dl class="numbers">
+    <div><dt>Won–lost</dt><dd>{{ career.player.record.matchWins }}–{{ career.player.record.matchLosses }}</dd></div>
+    <div><dt>Win rate</dt><dd>{{ rate(career.player.record.matchWins, career.player.record.matchLosses) }}</dd></div>
+    @for (finish of finishes(); track finish.label) {
+      <div><dt>{{ finish.label }}</dt><dd>{{ finish.count }}</dd></div>
+    }
+  </dl>
+
+  <div class="columns">
+    <section>
+      <h2>Rivals</h2>
+      <table>
+        <thead><tr><th scope="col">Opponent</th><th scope="col" class="num">Won–lost</th><th scope="col" class="num">Points</th></tr></thead>
+        <tbody>
+          @for (rival of career.opponents; track rival.opponentId) {
+            <tr>
+              <td><a [routerLink]="['/bladers', rival.opponentId]">{{ rival.opponentName }}</a></td>
+              <td class="num">{{ rival.wins }}–{{ rival.losses }}</td>
+              <td class="num">{{ rival.pointsGiven }}–{{ rival.pointsReceived }}</td>
+            </tr>
+          } @empty { <tr><td colspan="3">No battles yet.</td></tr> }
+        </tbody>
+      </table>
+    </section>
+
+    <section>
+      <h2>Favourite combos</h2>
+      <table>
+        <thead><tr><th scope="col">Combo</th><th scope="col" class="num">Used</th><th scope="col" class="num">Match win rate</th></tr></thead>
+        <tbody>
+          @for (combo of career.combos; track combo.combo) {
+            <tr>
+              <td>{{ combo.combo }}</td>
+              <td class="num">{{ combo.wins + combo.losses }}×</td>
+              <td class="num">{{ rate(combo.wins, combo.losses) }}</td>
+            </tr>
+          } @empty { <tr><td colspan="3">No combos have been noted for this blader.</td></tr> }
+        </tbody>
+      </table>
+    </section>
+
+    <section class="wide">
+      <h2>Tournaments</h2>
+      <table>
+        <thead><tr><th scope="col">Tournament</th><th scope="col">Date</th><th scope="col">Result</th><th scope="col" class="num">Won–lost</th></tr></thead>
+        <tbody>
+          @for (event of career.tournaments; track event.tournamentId) {
+            <tr>
+              <td>{{ event.tournamentName }}</td>
+              <td>{{ event.createdAt | date: 'mediumDate' }}</td>
+              <td [class.champion]="event.isChampion">
+                {{ event.isChampion ? 'Champion' : event.placement === null ? 'Still running' : ordinal(event.placement) + ' of ' + event.playerCount }}
+              </td>
+              <td class="num">{{ event.wins }}–{{ event.losses }}</td>
+            </tr>
+          } @empty { <tr><td colspan="4">No tournaments yet.</td></tr> }
+        </tbody>
+      </table>
+    </section>
+  </div>
+} @else if (loaded.error(); as error) {
+  <p role="alert">{{ error.message }}</p>
+} @else {
+  <p role="status">Loading…</p>
+}

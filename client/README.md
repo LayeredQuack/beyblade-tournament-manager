@@ -15,20 +15,22 @@ Package identity in `package.json` is still `beyblade-stream-tool`. Styles are B
 | File | Role |
 | --- | --- |
 | `app.ts` | Root component. On init it calls `WebSocketService.connect()`. Holds the tab list and a `wsStatus` signal. |
-| `app.html` | Sticky header (brand + **LIVE WS / CONNECTING / WS ERROR / OFFLINE** badge) and ng-bootstrap tabs. `<router-outlet>` sits in the arena card. |
-| `app.routes.ts` | Default and unknown paths redirect to `/bracket`. Lazy-loads Bracket and Manage Tournament. |
-| `app.config.ts` | Application providers (router, etc.). |
+| `app.html` | Sticky header: player pages, a second row with the operator pages, connection badge, sound and the cog menu. |
+| `app.routes.ts` | Lazy routes. Operator pages use `operatorGuard`, which sends players to `/play`. |
+| `app.config.ts` | Application providers (router, HTTP with the operator token, etc.). |
 
-Tabs in the shell:
-
-| Label | Path | Routed? |
+| Label | Path | Who |
 | --- | --- | --- |
-| Bracket Page | `/bracket` | Yes — live scoring + standings |
-| Manage Tournament | `/manage-tournament` | Yes — roster + format + start |
-| Manage Players | `/manage-players` | Implemented; route is commented out |
-| Tournament History | `/history` | Tab only; route is commented out |
+| My matches | `/play` | Everyone; start page for players |
+| Live | `/bracket` | Everyone; score buttons for operators only |
+| Bladers | `/bladers`, `/bladers/:id` | Everyone |
+| Hall of Champions | `/history` | Everyone |
+| Tournament | `/manage-tournament` | Operator |
+| Manage bladers | `/manage-players` | Operator |
+| Change log | `/changes` | Operator |
+| Backups | `/backups` | Operator |
 
-Clicking an unrouted tab currently falls through to `/bracket` via the wildcard redirect.
+`AccessService` holds the login. The token is kept in `localStorage` and sent again after every reconnect. The guard and the hidden buttons are only for convenience: the server refuses changes from anyone who is not logged in.
 
 ---
 
@@ -55,6 +57,14 @@ This is the table during an event. It binds to `TournamentService` signals (`act
 - A failed save is shown on the match it belongs to. Loading problems surface as a dismissible alert.
 
 `includeThirdPlaceMatch` is passed through from the tournament summary. There is no Generate Next Round control: `record-match-result` (and a drop that byes out the last unfinished match) returns a snapshot that already contains the next round or the seeded top cut.
+
+### My matches (`/play`) — `MyMatchesComponent`
+
+A player picks their name once and then sees their next match, stadium, place and results. `utils/match-queue.ts` works out who is playing and who is waiting.
+
+### Bladers (`/bladers`), Change log (`/changes`) and Backups (`/backups`)
+
+`BladersComponent` and `BladerProfileComponent` show the public profiles. `ChangeLogComponent` lists every change to an event and undoes the newest. `BackupsComponent` makes, downloads and restores backups; after a restore every open screen reloads.
 
 ### Manage Tournament (`/manage-tournament`) — `ManageTournamentComponent`
 
@@ -84,7 +94,7 @@ Start sends `start-tournament` (including `includeThirdPlaceMatch`).
 - Socket must be connected; at least two players; non-empty name; Swiss ≥ 0; top cut ≥ 0.
 - Direct elimination requires `topCutSize === playerCount`.
 - Swiss with top cut `1` is rejected.
-- If top cut is typed larger than the roster, the page switches to direct elimination (`swissRounds = 0`, `topCutSize = playerCount`) and says so.
+- If top cut is typed larger than the roster, the page asks whether to keep Swiss with a smaller cut or skip Swiss. The event cannot start until one is chosen.
 - Direct KO preset sets Swiss to `0` and top cut to `max(2, roster size)`. Adding/removing players while in that mode keeps top cut equal to roster size.
 
 **Save** (edit) sends `update-tournament`. Drop sends `drop-tournament-player`. Swap sends `swap-tournament-player`. Usernames are lowercased. After `tournament-created` or `tournament-state` the form refreshes from the snapshot.

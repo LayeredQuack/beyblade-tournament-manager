@@ -1,12 +1,12 @@
 <header class="arena-header">
   <div class="bar">
-    <a class="brand" routerLink="/bracket">
+    <a class="brand" routerLink="/" [attr.aria-label]="title + ', home'">
       <img src="lq_logo.ico" alt="" width="44" height="44" />
       <span>{{ title }}</span>
     </a>
 
     <nav aria-label="Main">
-      @for (tab of tabs; track tab.id) {
+      @for (tab of tabs; track tab.path) {
         <a class="tab" [routerLink]="tab.path" routerLinkActive="active" ariaCurrentWhenActive="page">{{ tab.label }}</a>
       }
     </nav>
@@ -18,110 +18,75 @@
       <button type="button" class="btn sound-toggle" [attr.aria-pressed]="sound.enabled()" (click)="toggleSound()">
         {{ sound.enabled() ? 'Sound on' : 'Sound off' }}
       </button>
-      <div ngbDropdown class="settings-menu" container="body" placement="bottom-end" [autoClose]="'outside'" (openChange)="onSettingsOpenChange($event)">
-          <button type="button" class="btn settings-trigger" ngbDropdownToggle
-            [class.spin-open]="settingsAnimation() === 'open'"
-            [class.spin-close]="settingsAnimation() === 'close'"
-            aria-label="Settings" title="Settings">
-            <span aria-hidden="true">⚙</span>
-          </button>
-          <div ngbDropdownMenu class="dropdown-menu dropdown-menu-end settings-dropdown p-2">
-            <div class="dropdown-header">Settings</div>
-            <div class="theme-row px-2 py-2" role="group" aria-label="Theme selection">
-              <span class="theme-label">Theme</span>
-              <div class="btn-group btn-group-sm theme-button-group" role="group" aria-label="Choose light or dark theme">
-                <button type="button" class="btn btn-outline-secondary" [class.active]="theme() === 'light'"
-                  [attr.aria-pressed]="theme() === 'light'" (click)="setTheme('light')">Light</button>
-                <button type="button" class="btn btn-outline-secondary" [class.active]="theme() === 'dark'"
-                  [attr.aria-pressed]="theme() === 'dark'" (click)="setTheme('dark')">Dark</button>
-              </div>
+      <div ngbDropdown class="settings-menu" container="body" placement="bottom-end" (openChange)="onSettingsOpenChange($event)"
+        [autoClose]="'outside'" #settings="ngbDropdown">
+        <button type="button" class="btn settings-trigger" ngbDropdownToggle
+          [class.spin-open]="settingsAnimation() === 'open'"
+          [class.spin-close]="settingsAnimation() === 'close'"
+          aria-label="Settings" title="Settings">
+          <span aria-hidden="true">⚙</span>
+        </button>
+        <div ngbDropdownMenu class="dropdown-menu dropdown-menu-end settings-dropdown p-2">
+          @if (access.isOperator()) {
+            <div class="dropdown-header">Operator: {{ access.operatorName() }}</div>
+            <button type="button" ngbDropdownItem (click)="dialog.set('set-pin'); settings.close()">Change PIN…</button>
+            <button type="button" ngbDropdownItem (click)="dialog.set('rest-target'); settings.close()">QuackStudio target…</button>
+            <button type="button" ngbDropdownItem (click)="access.logOut(); settings.close()">Log out</button>
+          } @else if (access.isPinSet()) {
+            <button type="button" ngbDropdownItem (click)="dialog.set('login'); settings.close()">Operator login…</button>
+          } @else if (access.canSetPin()) {
+            <button type="button" ngbDropdownItem (click)="dialog.set('set-pin'); settings.close()">Set the operator PIN…</button>
+          } @else {
+            <p class="no-pin">There is no operator PIN yet. Set it from this menu on the computer that runs the server.</p>
+          }
+          <div class="dropdown-divider"></div>
+          <button type="button" ngbDropdownItem (click)="dialog.set('join'); settings.close()">Follow on a phone…</button>
+          <div class="theme-row px-2 py-2" role="group" aria-label="Theme selection">
+            <span class="theme-label">Theme</span>
+            <div class="btn-group btn-group-sm theme-button-group" role="group" aria-label="Choose light or dark theme">
+              <button type="button" class="btn btn-outline-secondary" [class.active]="theme() === 'light'"
+                [attr.aria-pressed]="theme() === 'light'" (click)="setTheme('light')">Light</button>
+              <button type="button" class="btn btn-outline-secondary" [class.active]="theme() === 'dark'"
+                [attr.aria-pressed]="theme() === 'dark'" (click)="setTheme('dark')">Dark</button>
             </div>
-            <div class="theme-row px-2 py-2">
-              <label class="theme-label" for="sound-volume">Volume</label>
-              <input id="sound-volume" type="range" class="form-range" min="0" max="1" step="0.05"
-                [value]="sound.volume()" (input)="onVolumeInput($event)" />
-            </div>
-            <button type="button" ngbDropdownItem (click)="testSound()">Test sound</button>
-            <button type="button" ngbDropdownItem (click)="openRestTargetSettings()">QuackStudio target…</button>
-            <div class="dropdown-divider"></div>
-            <div class="px-3 py-2 small text-secondary text-nowrap">Version {{ serverVersion() }}</div>
           </div>
+          <div class="theme-row px-2 py-2">
+            <label class="theme-label" for="sound-volume">Volume</label>
+            <input id="sound-volume" type="range" class="form-range" min="0" max="1" step="0.05"
+              [value]="sound.volume()" (input)="onVolumeInput($event)" />
+          </div>
+          <button type="button" ngbDropdownItem (click)="testSound()">Test sound</button>
+          <div class="dropdown-divider"></div>
+          <div class="px-3 py-2 small text-secondary text-nowrap">Version {{ server.version() }}</div>
         </div>
+      </div>
     </div>
   </div>
+
+  @if (operatorTabs().length > 0) {
+    <nav class="operator-bar" aria-label="Operator">
+      @for (tab of operatorTabs(); track tab.path) {
+        <a [routerLink]="tab.path" routerLinkActive="active" ariaCurrentWhenActive="page">{{ tab.label }}</a>
+      }
+    </nav>
+  }
+
+  @if (showOffline()) {
+    <div class="offline" role="alert">
+      Connection to the tournament server lost. Reconnecting… Saved results are safe.
+    </div>
+  }
 </header>
-
-@if (showOffline()) {
-  <div class="offline" role="alert">
-    Connection to the tournament server lost. Reconnecting… Saved results are safe.
-  </div>
-}
-
-@if (settingsModalOpen()) {
-  <div class="settings-modal-backdrop" role="presentation" (click)="closeRestTargetSettings()">
-    <section
-      class="settings-modal"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="rest-target-title"
-      (click)="$event.stopPropagation()"
-    >
-      <div class="settings-modal-header">
-        <div>
-          <h2 id="rest-target-title">SETTINGS</h2>
-          <p>Configure where tournament results and matchup updates are sent.</p>
-        </div>
-        <button type="button" class="settings-modal-close" aria-label="Close settings" (click)="closeRestTargetSettings()">×</button>
-      </div>
-
-      <div class="settings-modal-body">
-        <label class="rest-target-label" for="rest-target-ip">REST TARGET</label>
-        <div class="rest-target-input-row">
-          <input
-            id="rest-target-ip"
-            type="text"
-            autocomplete="url"
-            spellcheck="false"
-            [value]="restTargetIpDraft()"
-            (input)="onRestTargetIpInput($event)"
-            placeholder="localhost"
-          />
-          <span aria-hidden="true">:</span>
-          <input
-            id="rest-target-port"
-            type="number"
-            inputmode="numeric"
-            min="1"
-            max="65535"
-            step="1"
-            [value]="restTargetPortDraft()"
-            (input)="onRestTargetPortInput($event)"
-            aria-label="REST target port"
-          />
-        </div>
-        <p class="settings-help">The QuackStudio server that receives round winners and available matchups.</p>
-        <p class="settings-sync-status" aria-live="polite">
-          @switch (restTargetStatus()) {
-            @case ('synced') { <span class="sync-ok">TARGET SYNCED WITH SERVER</span> }
-            @case ('syncing') { <span>SYNCING TARGET WITH SERVER…</span> }
-            @default { <span>SAVED IN THIS BROWSER</span> }
-          }
-        </p>
-        @if (settingsError()) {
-          <p class="settings-error" role="alert">{{ settingsError() }}</p>
-        }
-      </div>
-
-      <div class="settings-modal-actions">
-        <button type="button" class="modal-cancel" (click)="closeRestTargetSettings()">CANCEL</button>
-        <button type="button" class="modal-save" (click)="saveRestTargetSettings()">SAVE SETTINGS</button>
-      </div>
-    </section>
-  </div>
-}
 
 <main>
   <router-outlet />
 </main>
+
+@switch (dialog()) {
+  @case ('login') { <app-operator-dialog mode="login" (loggedIn)="onLoggedIn()" (closed)="dialog.set(null)" /> }
+  @case ('set-pin') { <app-operator-dialog mode="set-pin" (loggedIn)="onLoggedIn()" (closed)="dialog.set(null)" /> }
+  @case ('join') { <app-join-dialog (closed)="dialog.set(null)" /> }
+  @case ('rest-target') { <app-rest-target-dialog (saved)="sendRestTarget()" (closed)="dialog.set(null)" /> }
+}
 
 <app-celebration-overlay />

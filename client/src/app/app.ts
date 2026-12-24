@@ -1,50 +1,57 @@
 import { DOCUMENT } from '@angular/common';
-import { Component, DestroyRef, effect, inject, OnInit, signal } from '@angular/core';
+import { Component, computed, effect, inject, OnInit, signal, untracked } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
-import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { NgbDropdownModule } from '@ng-bootstrap/ng-bootstrap';
 import { CelebrationOverlayComponent } from '../components/shared/celebration/celebration-overlay.component';
+import { JoinDialogComponent } from '../components/shared/dialogs/join-dialog.component';
+import { OperatorDialogComponent } from '../components/shared/dialogs/operator-dialog.component';
+import { RestTargetDialogComponent } from '../components/shared/dialogs/rest-target-dialog.component';
 import { SocketMessageTypes } from '../generated/socket-message';
-import { ConnectionStatus, WebSocketService } from '../services/web-socket.service';
+import { AccessService } from '../services/access.service';
+import { PageReloadService } from '../services/page-reload.service';
 import { RestTargetSettingsService } from '../services/rest-target-settings.service';
+import { ServerInfoService } from '../services/server-info.service';
 import { SoundService } from '../services/sound.service';
+import { TournamentService } from '../services/tournament-service';
+import { ConnectionStatus, WebSocketService } from '../services/web-socket.service';
+import { isOperatorPage, operatorPages } from './operator.guard';
 
-interface NavTab {
-  id: string;
-  label: string;
-  path: string;
-}
+type OpenDialog = 'login' | 'set-pin' | 'join' | 'rest-target';
 
 @Component({
   selector: 'app-root',
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, NgbDropdownModule, CelebrationOverlayComponent],
+  imports: [
+    RouterOutlet, RouterLink, RouterLinkActive, NgbDropdownModule, CelebrationOverlayComponent,
+    JoinDialogComponent, OperatorDialogComponent, RestTargetDialogComponent,
+  ],
   templateUrl: './app.html',
-  styleUrl: './app.less'
+  styleUrl: './app.less',
 })
 export class App implements OnInit {
+  // Created first, so that an operator is logged back in before anything else is requested.
+  protected readonly access = inject(AccessService);
   private readonly ws = inject(WebSocketService);
   private readonly document = inject(DOCUMENT);
-  private readonly destroyRef = inject(DestroyRef);
+  private readonly router = inject(Router);
+  private readonly tournaments = inject(TournamentService);
   private readonly restTargetSettings = inject(RestTargetSettingsService);
 
+  protected readonly server = inject(ServerInfoService);
   protected readonly sound = inject(SoundService);
 
   protected readonly title = 'Beyblade Tournament Manager';
-  protected readonly serverVersion = signal('Connecting…');
   protected readonly settingsAnimation = signal<'open' | 'close' | ''>('');
   protected readonly theme = signal<'dark' | 'light'>('dark');
-  protected readonly settingsModalOpen = signal(false);
-  protected readonly restTargetIpDraft = signal('localhost');
-  protected readonly restTargetPortDraft = signal('9001');
-  protected readonly restTargetStatus = signal<'saved' | 'syncing' | 'synced'>('saved');
-  protected readonly settingsError = signal('');
+  protected readonly dialog = signal<OpenDialog | null>(null);
 
-  protected readonly tabs: NavTab[] = [
-    { id: 'bracket', label: 'Bracket', path: '/bracket' },
-    { id: 'manage-tournament', label: 'Tournament', path: '/manage-tournament' },
-    { id: 'manage-players', label: 'Bladers', path: '/manage-players' },
-    { id: 'history', label: 'Hall of Champions', path: '/history' }
+  protected readonly tabs = [
+    { label: 'My matches', path: '/play' },
+    { label: 'Live', path: '/bracket' },
+    { label: 'Bladers', path: '/bladers' },
+    { label: 'Hall of Champions', path: '/history' },
   ];
+  protected readonly operatorTabs = computed(() => (this.access.isOperator() ? operatorPages : []));
 
   protected readonly wsStatus = toSignal<ConnectionStatus, ConnectionStatus>(
     this.ws.status$,
@@ -54,6 +61,8 @@ export class App implements OnInit {
   protected readonly showOffline = signal(false);
 
   constructor() {
+    inject(PageReloadService);
+
     effect((onCleanup) => {
       if (this.wsStatus() === 'connected') {
         this.showOffline.set(false);
@@ -62,6 +71,31 @@ export class App implements OnInit {
       const timer = setTimeout(() => this.showOffline.set(true), 1200);
       onCleanup(() => clearTimeout(timer));
     });
+
+    effect(() => {
+      if (!this.access.isOperator() && untracked(() => isOperatorPage(this.router.url))) {
+        void this.router.navigateByUrl('/');
+      }
+    });
+
+    effect(() => {
+      if (this.wsStatus() === 'connected' && this.access.isOperator() && this.restTargetSettings.hasStoredOverride()) {
+        untracked(() => this.sendRestTarget());
+      }
+    });
+
+    this.ws.messages$.pipe(takeUntilDestroyed()).subscribe((raw) => this.onMessage(raw));
+  }
+
+  ngOnInit(): void {
+    this.restoreTheme();
+    this.ws.connect();
+  }
+
+  /** Players start on their own page; the operator is there to run the event. */
+  protected onLoggedIn(): void {
+    if (this.router.url !== '/' && !this.router.url.startsWith('/play')) return;
+    void this.router.navigateByUrl(this.tournaments.currentTournament() ? '/bracket' : '/manage-tournament');
   }
 
   protected toggleSound(): void {
@@ -82,46 +116,11 @@ export class App implements OnInit {
     setTimeout(() => this.settingsAnimation.set(''), 360);
   }
 
-  protected openRestTargetSettings(): void {
-    this.restTargetIpDraft.set(this.restTargetSettings.ip());
-    this.restTargetPortDraft.set(String(this.restTargetSettings.port()));
-    this.settingsError.set('');
-    this.settingsModalOpen.set(true);
-  }
-
-  protected closeRestTargetSettings(): void {
-    this.settingsModalOpen.set(false);
-    this.settingsError.set('');
-  }
-
-  protected onRestTargetIpInput(event: Event): void {
-    this.restTargetIpDraft.set((event.target as HTMLInputElement).value);
-  }
-
-  protected onRestTargetPortInput(event: Event): void {
-    this.restTargetPortDraft.set((event.target as HTMLInputElement).value);
-  }
-
-  protected saveRestTargetSettings(): void {
-    try {
-      const settings = this.restTargetSettings.save(this.restTargetIpDraft(), this.restTargetPortDraft());
-      this.settingsError.set('');
-      this.settingsModalOpen.set(false);
-      this.restTargetStatus.set(this.wsStatus() === 'connected' ? 'syncing' : 'saved');
-      if (this.wsStatus() === 'connected') {
-        this.sendRestTargetSettings(settings.ip, settings.port);
-      }
-    } catch (error) {
-      this.settingsError.set(error instanceof Error ? error.message : 'Could not save REST target settings.');
-    }
-  }
-
-  private sendRestTargetSettings(ip = this.restTargetSettings.ip(), port = this.restTargetSettings.port()): void {
-    this.restTargetStatus.set('syncing');
+  protected sendRestTarget(): void {
     this.ws.sendJson({
       type: SocketMessageTypes.setRestTarget,
       requestId: null,
-      payload: { ip, port }
+      payload: { ip: this.restTargetSettings.ip(), port: this.restTargetSettings.port() },
     });
   }
 
@@ -153,40 +152,15 @@ export class App implements OnInit {
     this.document.documentElement.setAttribute('data-bs-theme', theme);
   }
 
-  ngOnInit(): void {
-    this.restoreTheme();
-
-    this.ws.messages$
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe((raw) => {
-        try {
-          const message = JSON.parse(raw) as {
-            type?: string;
-            payload?: { version?: string; ip?: string; port?: number };
-          };
-          if (message.type === SocketMessageTypes.serverVersion && message.payload?.version) {
-            this.serverVersion.set(message.payload.version);
-          } else if (message.type === SocketMessageTypes.restTargetUpdated &&
-              message.payload &&
-              typeof message.payload.ip === 'string' &&
-              typeof message.payload.port === 'number' &&
-              Number.isInteger(message.payload.port)) {
-            this.restTargetSettings.applyServerSettings(message.payload.ip, message.payload.port);
-            this.restTargetStatus.set('synced');
-          }
-        } catch {
-          // Other socket consumers own their message parsing and validation.
-        }
-      });
-
-    this.ws.status$
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe((status) => {
-        if (status === 'connected' && this.restTargetSettings.hasStoredOverride()) {
-          this.sendRestTargetSettings();
-        }
-      });
-
-    this.ws.connect();
+  private onMessage(raw: string): void {
+    try {
+      const message = JSON.parse(raw) as { type?: string; payload?: { ip?: unknown; port?: unknown } };
+      const { ip, port } = message.payload ?? {};
+      if (message.type === SocketMessageTypes.restTargetUpdated && typeof ip === 'string' && typeof port === 'number') {
+        this.restTargetSettings.applyServerSettings(ip, port);
+      }
+    } catch {
+      // Other socket consumers own their message parsing and validation.
+    }
   }
 }

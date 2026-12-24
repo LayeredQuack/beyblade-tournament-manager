@@ -125,3 +125,10 @@ export function podiumOf(snapshot: TournamentSnapshot): Podium | null {
     third: winner(snapshot.matches.find((match) => isStage(match, 'thirdplace'))),
   };
 }
+
+/** "Swiss Round 2", "Semifinals", "3rd place". */
+export function matchStageName(snapshot: TournamentSnapshot, match: TournamentMatch): string {
+  if (isStage(match, 'swiss')) return `Swiss Round ${match.roundNumber}`;
+  if (isStage(match, 'thirdplace')) return '3rd place';
+  return cutRoundName(match.roundNumber, cutRoundCount(snapshot)).title;
+}

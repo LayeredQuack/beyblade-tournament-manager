@@ -19,6 +19,8 @@ export class SwissDisplayComponent {
   readonly matches = input.required<TournamentMatch[]>();
   readonly swissRoundsTotal = input<number>(0);
   readonly readOnly = input<boolean>(false);
+  /** Live events put the round being played on top; archives read in order. */
+  readonly newestFirst = input(false);
 
   protected readonly roundGroups = computed<SwissRoundGroup[]>(() => {
     const swissMatches = this.matches()
@@ -63,7 +65,6 @@ export class SwissDisplayComponent {
       }
     }
 
-    // Live events put the round being played on top; archives read in order.
-    return this.readOnly() ? groups : groups.reverse();
+    return this.newestFirst() ? groups.reverse() : groups;
   });
 }

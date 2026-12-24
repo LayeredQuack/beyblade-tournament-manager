@@ -44,6 +44,7 @@ export interface StartTournamentInput {
     displayName: string;
   }[];
   includeThirdPlaceMatch?: boolean;
+  stadiumCount?: number;
 }
 
 export interface UpdateTournamentInput {
@@ -52,6 +53,7 @@ export interface UpdateTournamentInput {
   swissRoundsTotal: number;
   topCutSize: number;
   includeThirdPlaceMatch: boolean;
+  stadiumCount: number;
 }
 
 export interface SwapTournamentPlayerInput {
@@ -235,12 +237,12 @@ export class TournamentService {
     }
 
     const playerCount = normalizedPlayers.length;
-    let swissRoundsTotal = Math.max(0, Number(input.swissRoundsTotal));
-    let topCutSize = Math.max(0, Number(input.topCutSize));
+    const swissRoundsTotal = Math.max(0, Number(input.swissRoundsTotal));
+    const topCutSize = Math.max(0, Number(input.topCutSize));
 
-    if (playerCount >= 2 && topCutSize > playerCount) {
-      swissRoundsTotal = 0;
-      topCutSize = playerCount;
+    // The server would skip Swiss in this case. That is the operator's decision, not ours.
+    if (topCutSize > playerCount) {
+      return failed(`A top cut of ${topCutSize} needs at least ${topCutSize} bladers. There are ${playerCount}.`);
     }
 
     const payload: StartTournamentRequestPayload = {
@@ -249,6 +251,7 @@ export class TournamentService {
       topCutSize,
       players: normalizedPlayers,
       includeThirdPlaceMatch: Boolean(input.includeThirdPlaceMatch),
+      stadiumCount: input.stadiumCount ?? 1,
     };
 
     return this.commands.send(SocketMessageTypes.startTournament, payload);
@@ -270,6 +273,7 @@ export class TournamentService {
       swissRoundsTotal: Math.max(0, Number(input.swissRoundsTotal)),
       topCutSize: Math.max(0, Number(input.topCutSize)),
       includeThirdPlaceMatch: Boolean(input.includeThirdPlaceMatch),
+      stadiumCount: input.stadiumCount,
     };
 
     return this.commands.send(SocketMessageTypes.updateTournament, payload);
@@ -468,6 +472,7 @@ export class TournamentService {
             includeThirdPlaceMatch: false,
             championName: null,
             shouldPostRestUpdates: created.shouldPostRestUpdates,
+            stadiumCount: 1,
           };
 
           this.activeTournaments.update((list) => [

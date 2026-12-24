@@ -45,6 +45,8 @@ export class ManageTournamentComponent implements OnInit {
   protected readonly topCutSize = signal(this.createDraft.value.topCutSize);
   protected readonly includeThirdPlaceMatch = signal(this.createDraft.value.includeThirdPlaceMatch);
 
+  protected readonly stadiumCount = signal(this.createDraft.value.stadiumCount);
+
   protected readonly players = signal<RosterDraftPlayer[]>(this.createDraft.value.players);
 
   /** Entry whose drop is waiting for a second, confirming click. */
@@ -137,6 +139,20 @@ export class ManageTournamentComponent implements OnInit {
     return `Swiss Only (${swiss} rounds)`;
   });
 
+  protected readonly stadiumCountValid = computed(() => {
+    const count = Number(this.stadiumCount());
+    return Number.isInteger(count) && count >= 1 && count <= 32;
+  });
+
+  /** Swiss cannot feed a top cut with more places than bladers, so the operator has to choose. */
+  protected readonly topCutTooLarge = computed(() =>
+    this.isCreate() && Number(this.swissRounds()) > 0 && this.players().length >= 2 &&
+    Number(this.topCutSize()) > this.players().length
+  );
+
+  /** The largest cut without byes that this roster can fill. */
+  protected readonly fittingTopCut = computed(() => 2 ** Math.floor(Math.log2(Math.max(2, this.players().length))));
+
   protected readonly canStart = computed(() => {
     const swiss = Number(this.swissRounds());
     const topCut = Number(this.topCutSize());
@@ -151,7 +167,10 @@ export class ManageTournamentComponent implements OnInit {
     if (swiss === 0 && topCut !== playerCount) {
       return false;
     }
-    if (swiss > 0 && topCut === 1) {
+    if (swiss > 0 && (topCut === 1 || topCut > playerCount)) {
+      return false;
+    }
+    if (!this.stadiumCountValid()) {
       return false;
     }
     return true;
@@ -166,7 +185,7 @@ export class ManageTournamentComponent implements OnInit {
     }
     const swiss = Number(this.swissRounds());
     const topCut = Number(this.topCutSize());
-    if (swiss < this.minSwissRounds() || topCut < 0 || topCut === 1) {
+    if (swiss < this.minSwissRounds() || topCut < 0 || topCut === 1 || !this.stadiumCountValid()) {
       return false;
     }
     if (!this.settingsLocked() && topCut > this.activeRosterCount()) {
@@ -187,6 +206,7 @@ export class ManageTournamentComponent implements OnInit {
         swissRounds: this.swissRounds(),
         topCutSize: this.topCutSize(),
         includeThirdPlaceMatch: this.includeThirdPlaceMatch(),
+        stadiumCount: this.stadiumCount(),
         players: this.players(),
       };
       if (untracked(this.isCreate)) this.createDraft.save(draft);
@@ -246,19 +266,7 @@ export class ManageTournamentComponent implements OnInit {
       return;
     }
 
-    const nextTopCut = Math.max(0, Number(value));
-    const playerCount = this.isCreate() ? this.players().length : this.activeRosterCount();
-
-    if (this.isCreate() && playerCount >= 2 && nextTopCut > playerCount) {
-      this.swissRounds.set(0);
-      this.topCutSize.set(playerCount);
-      this.statusMessage.set(
-        `Switched to Direct Single Elimination (${playerCount} slots) since Top Cut exceeded ${playerCount} players.`
-      );
-      return;
-    }
-
-    this.topCutSize.set(nextTopCut);
+    this.topCutSize.set(Math.max(0, Number(value)));
   }
 
   protected onSwissChange(value: number): void {
@@ -306,7 +314,7 @@ export class ManageTournamentComponent implements OnInit {
   protected async startTournament(): Promise<void> {
     if (!this.canStart()) {
       this.errorMessage.set(
-        'Check tournament settings, add at least 2 players, and ensure /ws is connected.'
+        'Check the tournament settings and add at least 2 bladers.'
       );
       return;
     }
@@ -322,6 +330,7 @@ export class ManageTournamentComponent implements OnInit {
       swissRoundsTotal: this.swissRounds(),
       topCutSize: this.topCutSize(),
       includeThirdPlaceMatch: this.includeThirdPlaceMatch(),
+      stadiumCount: Number(this.stadiumCount()),
       players: this.players().map((p) => ({
         username: p.username,
         displayName: p.displayName,
@@ -347,6 +356,7 @@ export class ManageTournamentComponent implements OnInit {
       swissRoundsTotal: this.swissRounds(),
       topCutSize: this.topCutSize(),
       includeThirdPlaceMatch: this.includeThirdPlaceMatch(),
+      stadiumCount: Number(this.stadiumCount()),
     }));
     if (saved) this.statusMessage.set('Tournament settings saved.');
   }
@@ -427,6 +437,7 @@ export class ManageTournamentComponent implements OnInit {
     this.swissRounds.set(info.swissRoundsTotal);
     this.topCutSize.set(info.topCutSize);
     this.includeThirdPlaceMatch.set(Boolean(info.includeThirdPlaceMatch));
+    this.stadiumCount.set(info.stadiumCount);
   }
 
   private restoreDraft(): void {
@@ -435,6 +446,7 @@ export class ManageTournamentComponent implements OnInit {
     this.swissRounds.set(draft.swissRounds);
     this.topCutSize.set(draft.topCutSize);
     this.includeThirdPlaceMatch.set(draft.includeThirdPlaceMatch);
+    this.stadiumCount.set(draft.stadiumCount);
     this.players.set(draft.players);
     this.swapCandidate.set(null);
   }

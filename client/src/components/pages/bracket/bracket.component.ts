@@ -2,11 +2,13 @@ import { Component, computed, effect, inject, OnInit, signal } from '@angular/co
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
 import { NgbAlertModule } from '@ng-bootstrap/ng-bootstrap';
+import { AccessService } from '../../../services/access.service';
 import { TournamentService } from '../../../services/tournament-service';
 import { SwissDisplayComponent } from './swiss/swiss-display.component/swiss-display.component';
 import { TopCutComponent } from './top-cut.component/top-cut.component';
 import { TournamentStanding } from '../../../generated/socket-message';
 import { ActiveTournamentSelectorComponent } from '../../shared/active-tournament-selector.component';
+import { StadiumBoardComponent } from '../../shared/stadium-board.component';
 import { sortTournamentStandings } from './standings.util';
 import { StageBannerComponent } from './stage-banner.component';
 import { StandingsTableComponent } from './standings-table.component';
@@ -20,6 +22,7 @@ type StageView = 'swiss' | 'top-cut';
     NgbAlertModule,
     ActiveTournamentSelectorComponent,
     StageBannerComponent,
+    StadiumBoardComponent,
     StandingsTableComponent,
     SwissDisplayComponent,
     TopCutComponent,
@@ -29,6 +32,8 @@ type StageView = 'swiss' | 'top-cut';
 })
 export class BracketComponent implements OnInit {
   private readonly tournamentService = inject(TournamentService);
+
+  protected readonly isOperator = inject(AccessService).isOperator;
 
   protected readonly activeTournaments = this.tournamentService.activeTournaments;
   protected readonly selectedTournamentId = this.tournamentService.selectedTournamentId;

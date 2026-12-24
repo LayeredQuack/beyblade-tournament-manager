@@ -12,6 +12,7 @@ export interface CreateDraft {
   swissRounds: number;
   topCutSize: number;
   includeThirdPlaceMatch: boolean;
+  stadiumCount: number;
   players: RosterDraftPlayer[];
 }
 
@@ -22,6 +23,7 @@ const EMPTY_DRAFT: CreateDraft = {
   swissRounds: 3,
   topCutSize: 8,
   includeThirdPlaceMatch: false,
+  stadiumCount: 1,
   players: [],
 };
 

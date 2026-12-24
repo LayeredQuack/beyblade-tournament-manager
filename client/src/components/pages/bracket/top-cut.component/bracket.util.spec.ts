@@ -22,6 +22,7 @@ function match(
     player1ThreePointFinishes: 0, player1TwoPointFinishes: 0, player1OnePointFinishes: 0,
     player2ThreePointFinishes: 0, player2TwoPointFinishes: 0, player2OnePointFinishes: 0,
     player1Beyblades: p1Beyblades, player2Beyblades: p2Beyblades,
+    stadium: null, queuePosition: null,
   };
 }
 

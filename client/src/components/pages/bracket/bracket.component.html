@@ -11,6 +11,7 @@
 
 @if (tournament(); as active) {
   <app-stage-banner [snapshot]="active" />
+  <app-stadium-board [snapshot]="active" [showJoinCode]="true" />
 
   @if (hasSwiss() && hasTopCut()) {
     <div class="stage-tabs" role="group" aria-label="Stage shown">
@@ -23,9 +24,10 @@
     <div class="battles">
       @if (activeStageView() === 'top-cut') {
         <app-top-cut [matches]="active.matches" [standings]="rankedStandings()" [topCutSize]="active.tournament.topCutSize"
-          [includeThirdPlaceMatch]="active.tournament.includeThirdPlaceMatch" />
+          [includeThirdPlaceMatch]="active.tournament.includeThirdPlaceMatch" [readOnly]="!isOperator()" />
       } @else {
-        <app-swiss-display [matches]="active.matches" [swissRoundsTotal]="active.tournament.swissRoundsTotal" />
+        <app-swiss-display [matches]="active.matches" [swissRoundsTotal]="active.tournament.swissRoundsTotal"
+          [readOnly]="!isOperator()" [newestFirst]="true" />
       }
     </div>
     <app-standings-table [standings]="rankedStandings()"
@@ -35,7 +37,11 @@
   <section class="idle">
     <img src="assets/beyblade-silhouettes/dragoon-gt.png" alt="" width="720" height="720" />
     <h2>The stadium is ready</h2>
-    <p>Register your bladers, set the format, and launch the first round.</p>
-    <a routerLink="/manage-tournament" class="btn btn-primary btn-lg">Create a tournament</a>
+    @if (isOperator()) {
+      <p>Register your bladers, set the format, and launch the first round.</p>
+      <a routerLink="/manage-tournament" class="btn btn-primary btn-lg">Create a tournament</a>
+    } @else {
+      <p>The first round appears here as soon as the operator starts a tournament.</p>
+    }
   </section>
 }

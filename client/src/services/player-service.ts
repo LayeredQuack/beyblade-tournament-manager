@@ -1,6 +1,7 @@
-import { DestroyRef, Injectable, inject, signal } from '@angular/core';
+import { DestroyRef, effect, Injectable, inject, signal, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Subject } from 'rxjs';
+import { AccessService } from './access.service';
 import { CommandResult, failed, SocketCommandService } from './socket-command.service';
 import { ConnectionStatus, WebSocketService } from './web-socket.service';
 import { validatePlayerName, validateUsername } from '../utils/username-validation';
@@ -28,6 +29,7 @@ export interface UpdatePlayerInput {
   providedIn: 'root',
 })
 export class PlayerService {
+  private readonly access = inject(AccessService);
   private readonly ws = inject(WebSocketService);
   private readonly commands = inject(SocketCommandService);
   private readonly destroyRef = inject(DestroyRef);
@@ -59,6 +61,12 @@ export class PlayerService {
     this.ws.messages$
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((raw) => this.handleSocketMessage(raw));
+
+    // Contact details are only sent to the operator, so ask again when that changes.
+    effect(() => {
+      this.access.isOperator();
+      untracked(() => this.requestPlayers(null, this.requestedIsDisabled));
+    });
   }
 
   connect(): void {

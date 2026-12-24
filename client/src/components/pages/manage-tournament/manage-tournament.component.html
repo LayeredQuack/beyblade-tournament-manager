@@ -118,6 +118,30 @@
           }
         </div>
 
+        <div class="mb-3">
+          <label for="stadiumCount" class="form-label">Stadiums</label>
+          <input id="stadiumCount" type="number" min="1" max="32" class="form-control arena-input" [ngModel]="stadiumCount()"
+            (ngModelChange)="stadiumCount.set(+$event)" aria-describedby="stadiumHelp" />
+          <div id="stadiumHelp" class="form-text text-secondary">
+            How many matches can be played at once. You can change this at any time.
+          </div>
+        </div>
+
+        @if (topCutTooLarge()) {
+        <div class="too-large mb-3" role="status">
+          <p>
+            <strong>A top cut of {{ topCutSize() }} needs {{ topCutSize() }} bladers.</strong>
+            The roster has {{ players().length }}. Add more bladers, or choose:
+          </p>
+          <button type="button" class="btn btn-outline-secondary btn-sm" (click)="topCutSize.set(fittingTopCut())">
+            Keep Swiss, top cut of {{ fittingTopCut() }}
+          </button>
+          <button type="button" class="btn btn-outline-secondary btn-sm" (click)="applyDirectEliminationDefaults()">
+            Skip Swiss, all {{ players().length }} in the bracket
+          </button>
+        </div>
+        }
+
         <div class="p-2 rounded bg-black bg-opacity-25 border border-secondary mb-3 small">
           <span class="text-secondary">Format:</span>
           <span class="fw-semibold text-info ms-1">{{ formatSummary() }}</span>

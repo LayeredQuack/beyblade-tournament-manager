@@ -6,7 +6,10 @@ import { WebSocketService } from './web-socket.service';
 /** How a save ended. The message is written for the operator. */
 export type CommandResult = { ok: true } | { ok: false; message: string };
 
-export const failed = (message: string): CommandResult => ({ ok: false, message });
+/** Like {@link CommandResult}, for questions whose answer matters. */
+export type Reply<TPayload> = { ok: true; payload: TPayload } | { ok: false; message: string };
+
+export const failed = (message: string): { ok: false; message: string } => ({ ok: false, message });
 
 const REPLY_TIMEOUT_MS = 8000;
 
@@ -17,7 +20,7 @@ const REPLY_TIMEOUT_MS = 8000;
 @Service()
 export class SocketCommandService {
   private readonly ws = inject(WebSocketService);
-  private readonly pending = new Map<string, (result: CommandResult) => void>();
+  private readonly pending = new Map<string, (reply: Reply<unknown>) => void>();
 
   constructor() {
     this.ws.status$.pipe(takeUntilDestroyed()).subscribe((status) => {
@@ -29,10 +32,15 @@ export class SocketCommandService {
     this.ws.messages$.pipe(takeUntilDestroyed()).subscribe((raw) => this.onMessage(raw));
   }
 
+  async send(type: string, payload: object): Promise<CommandResult> {
+    const reply = await this.request(type, payload);
+    return reply.ok ? { ok: true } : reply;
+  }
+
   /** Never rejects: being offline or unanswered is reported like any other failed save. */
-  send<TPayload>(type: string, payload: TPayload): Promise<CommandResult> {
+  request<TReply = unknown>(type: string, payload: object): Promise<Reply<TReply>> {
     const requestId = newRequestId();
-    const envelope: SocketEnvelope<TPayload> = { type, requestId, payload };
+    const envelope: SocketEnvelope<object> = { type, requestId, payload };
     if (!this.ws.sendJson(envelope)) {
       return Promise.resolve(
         failed('Not connected to the tournament server, so nothing was saved. Try again once reconnected.'),
@@ -40,10 +48,10 @@ export class SocketCommandService {
     }
 
     return new Promise((resolve) => {
-      const settle = (result: CommandResult) => {
+      const settle = (result: Reply<unknown>) => {
         clearTimeout(timer);
         this.pending.delete(requestId);
-        resolve(result);
+        resolve(result as Reply<TReply>);
       };
       const timer = setTimeout(() => {
         settle(failed('The server did not answer. Reconnecting — check the result before saving again.'));
@@ -67,7 +75,7 @@ export class SocketCommandService {
       const error = reply.payload as SocketErrorResponsePayload | null;
       settle(failed(error?.message || 'The server could not save this change.'));
     } else {
-      settle({ ok: true });
+      settle({ ok: true, payload: reply.payload });
     }
   }
 }

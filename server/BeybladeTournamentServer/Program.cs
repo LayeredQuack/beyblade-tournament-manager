@@ -244,15 +244,18 @@ app.Map("/ws", async context =>
         versionOptions);
     await connections.SendAsync(connectionId, restTargetMessage, context.RequestAborted);
 
+    // Stop listening when the server shuts down; otherwise it waits for every open browser.
+    using var listening = CancellationTokenSource.CreateLinkedTokenSource(
+        context.RequestAborted, app.Lifetime.ApplicationStopping);
     var buffer = new byte[1024 * 16];
     using var incoming = new MemoryStream();
 
     try
     {
-      while (webSocket.State == WebSocketState.Open && !context.RequestAborted.IsCancellationRequested)
+      while (webSocket.State == WebSocketState.Open && !listening.IsCancellationRequested)
       {
         var result = await webSocket.ReceiveAsync(
-            new ArraySegment<byte>(buffer), context.RequestAborted);
+            new ArraySegment<byte>(buffer), listening.Token);
 
         if (result.MessageType == WebSocketMessageType.Close)
         {
@@ -282,7 +285,7 @@ app.Map("/ws", async context =>
             incoming.SetLength(0);
             app.Logger.LogInformation("Received from Angular: {Message}", message);
 
-            await requestGate.WaitAsync(context.RequestAborted);
+            await requestGate.WaitAsync(listening.Token);
             try
             {
                 // Once received, a request runs to completion even if this browser
@@ -313,9 +316,9 @@ app.Map("/ws", async context =>
         }
       }
     }
-    catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
+    catch (OperationCanceledException) when (listening.IsCancellationRequested)
     {
-      // Expected when the client disconnects or the request is aborted.
+      // Expected when the client disconnects or the server is stopping.
     }
     catch (WebSocketException ex)
     {

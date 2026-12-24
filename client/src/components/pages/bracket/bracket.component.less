@@ -1,0 +1,48 @@
+:host { display: block; }
+
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(20rem, 26rem);
+  gap: 1.75rem;
+  align-items: start;
+
+  /* The bracket needs the full width; standings move underneath. */
+  &.wide { grid-template-columns: minmax(0, 1fr); }
+  &.wide app-standings-table { max-width: 46rem; }
+}
+
+.stage-tabs {
+  display: inline-flex;
+  gap: 0.4rem;
+  margin-bottom: 1.25rem;
+
+  button {
+    padding: 0.4rem 1.3rem;
+    color: var(--arena-text);
+    background: var(--arena-surface-2);
+    border: var(--arena-card-border);
+    font-size: 1.15rem;
+    font-weight: 700;
+    transform: skewX(-8deg);
+
+    &[aria-pressed='true'] { color: #14163a; background: #ffc72e; }
+    &:focus-visible { outline: 3px solid var(--arena-focus); outline-offset: 2px; }
+  }
+}
+
+.idle {
+  display: grid;
+  justify-items: center;
+  gap: 0.6rem;
+  padding: 8vh 1rem;
+  text-align: center;
+
+  img { width: min(15rem, 50vw); height: auto; opacity: 0.55; animation: spin 14s linear infinite; }
+  h2 { margin: 1rem 0 0; font-family: var(--arena-display); font-size: clamp(2rem, 5vw, 3.4rem); color: var(--arena-text-bright); }
+  p { font-size: 1.3rem; }
+}
+
+@keyframes spin { to { transform: rotate(-360deg); } }
+
+@media (max-width: 1099.98px) { .layout { grid-template-columns: minmax(0, 1fr); } }
+@media (prefers-reduced-motion: reduce) { .idle img { animation: none; } }

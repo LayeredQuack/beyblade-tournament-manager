@@ -130,7 +130,7 @@ Every frame is a `SocketEnvelope<T>` serialized with **camelCase** names:
 
 `type` selects the handler. `requestId` is optional and echoed on the reply so a client can correlate in-flight calls. `payload` is the message-specific record.
 
-The client always opens `ws(s)://{page host}/ws`. When the SPA is served by .NET that is port 5001. When `ng serve` is used, `client/proxy.conf.json` upgrades `/ws` to `http://127.0.0.1:5001`. `WebSocketService` reconnects every 3 seconds after a drop.
+The client always opens `ws(s)://{page host}/ws`. When the SPA is served by .NET that is port 5001. When `ng serve` is used, `client/proxy.conf.json` upgrades `/ws` to `http://127.0.0.1:5001`. `WebSocketService` reconnects 1.5 seconds after a drop.
 
 ### Implemented exchange
 
@@ -266,6 +266,10 @@ Working directory matters for the server: `Angular:BuildPath` is `../www/browser
 - Server round-readiness and Top-Cut stage-transition SQL are consolidated, standings SQL tie-break ordering is shared, and mirrored player-stat updates use parameterized helper methods.
 - The in-progress drop workflow reuses `AutomaticByeHandler` for pure dropped-side resolution; `MatchWriter` continues to persist byes and voids.
 - A server tournament-logic test project covers Swiss byes/rematch fallback, bracket seeding, third-place pairing, and dropped-side bye handling.
+
+Run `npm run server:build` and then `npm run rehearse` before an event. It plays full tournaments against the real server over WebSockets, using temporary databases, and covers late corrections, drops, frozen screens, two operators and a server crash.
+
+Results can be corrected with **Correct** on any finished battle. Changing the winner of a knockout match redraws the later rounds, as long as none of them has been played.
 
 Run client tests from `client/` with `npm test`. Run server tests from `server/` with `dotnet test BeybladeTournamentServer.sln`.
 

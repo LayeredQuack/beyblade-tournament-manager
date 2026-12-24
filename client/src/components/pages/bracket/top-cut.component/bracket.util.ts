@@ -81,7 +81,7 @@ export function seedPlacement(size: number): number[] {
 export function roundName(roundIndex: number, totalRounds: number, matchCount: number): string {
   const remaining = totalRounds - roundIndex;
   if (remaining === 1) {
-    return 'Finals';
+    return 'Grand Final';
   }
   if (remaining === 2) {
     return 'Semifinals';

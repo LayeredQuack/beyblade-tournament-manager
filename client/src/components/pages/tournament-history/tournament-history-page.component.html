@@ -1,7 +1,7 @@
 <section class="history-page">
   <header class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4">
     <div>
-      <h2 class="h4 fw-bold text-light mb-1">Tournament History</h2>
+      <h2 class="h4 fw-bold text-light mb-1">Hall of Champions</h2>
       <p class="text-secondary small mb-0">Completed tournaments and their final results.</p>
     </div>
     <span class="badge text-bg-secondary px-3 py-2">{{ history()?.totalCount ?? 0 }} completed tournaments</span>
@@ -64,47 +64,21 @@
         <p class="text-secondary small mb-0">
           Completed {{ archived.tournament.completedAt ? (archived.tournament.completedAt | date:'medium') : 'date unavailable' }}
           · {{ archived.players.length }} bladers
-          · Champion: <strong class="text-warning">{{ champion(archived) }}</strong>
+          · Champion: <strong class="champion-name">{{ champion(archived) }}</strong>
         </p>
       </div>
-      <button type="button" class="btn btn-outline-light btn-sm" (click)="clearSelection()">Close tournament</button>
+      <div class="d-flex gap-2">
+        <button type="button" class="btn btn-warning btn-sm" (click)="crown(archived)">Replay the ceremony</button>
+        <button type="button" class="btn btn-outline-light btn-sm" (click)="clearSelection()">Close tournament</button>
+      </div>
     </div>
 
     <div class="row g-4">
-      <div class="col-xxl-4">
-        <section class="card bg-dark text-light border-secondary">
-          <div class="card-header border-secondary d-flex align-items-center justify-content-between">
-            <span class="fw-semibold">Final Standings</span>
-            <span class="badge text-bg-secondary">{{ rankedStandings().length }} Bladers</span>
-          </div>
-          <div class="card-body p-0">
-            <div class="table-responsive">
-              <table class="table table-dark table-striped table-hover table-bordered align-middle mb-0">
-                <thead>
-                  <tr><th scope="col">#</th><th scope="col">Blader</th><th scope="col" class="text-center">W-L</th><th scope="col" class="text-center">Pts</th><th scope="col" class="text-center">Status</th></tr>
-                </thead>
-                <tbody>
-                  @for (entry of rankedStandings(); track entry.player.entryId; let idx = $index) {
-                  <tr [class.opacity-50]="entry.player.isEliminated || entry.player.isDropped">
-                    <td class="fw-semibold">{{ idx + 1 }}</td>
-                    <td><div class="fw-medium">{{ entry.player.displayName }}</div><div class="small text-secondary">{{ entry.player.username }}</div></td>
-                    <td class="text-center">{{ entry.wins }}-{{ entry.losses }}</td>
-                    <td class="text-center">{{ entry.pointsGiven }}</td>
-                    <td class="text-center">
-                      @if (entry.player.isDropped) { <span class="badge text-bg-secondary">Dropped</span> }
-                      @else if (entry.player.isEliminated) { <span class="badge text-bg-danger">Eliminated</span> }
-                      @else { <span class="badge text-bg-success">Champion / Active</span> }
-                    </td>
-                  </tr>
-                  }
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </section>
+      <div class="col-12 col-xl-8 order-2">
+        <app-standings-table [standings]="rankedStandings()" />
       </div>
 
-      <div class="col-xxl-8">
+      <div class="col-12 order-1">
         <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
           <span class="small text-secondary">Viewing: <strong class="text-light">{{ activeStageView() === 'top-cut' ? 'Top Cut' : 'Swiss Rounds' }}</strong></span>
           <div class="btn-group btn-group-sm" role="group" aria-label="Historic tournament stage">

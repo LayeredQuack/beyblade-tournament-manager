@@ -74,6 +74,23 @@ public sealed class SwissPairingEngine
 
         var bracketSlot = plannedMatches.Count + 1;
 
+        if (TryPairWithoutRematches(unpairedPlayers, priorOpponents) is { } pairs)
+        {
+            foreach (var (first, second) in pairs)
+            {
+                plannedMatches.Add(new PlannedMatch(
+                    Stage: "Swiss",
+                    RoundNumber: roundNumber,
+                    BracketSlot: bracketSlot++,
+                    Player1EntryId: first.EntryId,
+                    Player2EntryId: second.EntryId,
+                    IsBye: false));
+            }
+
+            return plannedMatches;
+        }
+
+        // No rematch-free round exists, so pair top-down and accept a rematch.
         while (unpairedPlayers.Count > 0)
         {
             var player1 = unpairedPlayers[0];
@@ -105,6 +122,48 @@ public sealed class SwissPairingEngine
         }
 
         return plannedMatches;
+    }
+
+    /// <summary>
+    /// Pairs each player with the closest-ranked opponent they have not faced, revisiting
+    /// earlier choices when the players left at the bottom have already met. Returns null
+    /// when no such pairing exists (or none is found within a bounded search).
+    /// </summary>
+    private static List<(TournamentPlayerState, TournamentPlayerState)>? TryPairWithoutRematches(
+        IReadOnlyList<TournamentPlayerState> ranked,
+        IReadOnlySet<OpponentPair> priorOpponents)
+    {
+        var pairs = new List<(TournamentPlayerState, TournamentPlayerState)>(ranked.Count / 2);
+        var used = new bool[ranked.Count];
+        var remainingSteps = 50_000;
+
+        bool Pair()
+        {
+            var first = Array.IndexOf(used, false);
+            if (first < 0) return true;
+            used[first] = true;
+
+            for (var second = first + 1; second < ranked.Count; second++)
+            {
+                if (used[second] || priorOpponents.Contains(
+                        OpponentPair.Create(ranked[first].EntryId, ranked[second].EntryId)))
+                {
+                    continue;
+                }
+
+                if (--remainingSteps < 0) break;
+                used[second] = true;
+                pairs.Add((ranked[first], ranked[second]));
+                if (Pair()) return true;
+                pairs.RemoveAt(pairs.Count - 1);
+                used[second] = false;
+            }
+
+            used[first] = false;
+            return false;
+        }
+
+        return Pair() ? pairs : null;
     }
 
     private static List<TournamentPlayerState> GetActivePlayers(

@@ -35,7 +35,7 @@ describe('App', () => {
 
     const compiled = fixture.nativeElement as HTMLElement;
     expect(compiled.textContent).toContain('Beyblade Tournament Manager');
-    expect(compiled.textContent).toContain('THEME:');
-    expect(compiled.textContent).toContain('VERSION:');
+    expect(compiled.textContent).toContain('Theme');
+    expect(compiled.textContent).toContain('Version');
   });
 });

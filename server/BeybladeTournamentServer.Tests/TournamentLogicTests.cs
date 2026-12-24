@@ -51,6 +51,36 @@ public sealed class TournamentLogicTests
     }
 
     [Fact]
+    public void SwissNextRound_RevisitsEarlierPairsToAvoidARematchAtTheBottom()
+    {
+        // Pairing strictly top-down gives 1v2 and forces 3v4 to play again.
+        var players = new[] { Player(1, 1), Player(2, 2), Player(3, 3), Player(4, 4) };
+        var prior = new HashSet<OpponentPair> { OpponentPair.Create(3, 4) };
+
+        var pairs = _swiss.CreateNextRound(3, players, prior)
+            .Select(match => OpponentPair.Create(match.Player1EntryId, match.Player2EntryId!.Value));
+
+        Assert.DoesNotContain(OpponentPair.Create(3, 4), pairs);
+    }
+
+    [Fact]
+    public void NextKnockoutRound_GivesByeWhenNeighbouringSlotHasNoWinner()
+    {
+        var matches = _bracket.CreateNextRound(3, new[]
+        {
+            new CompletedBracketMatch(1, 10, 11),
+            new CompletedBracketMatch(3, 30, 31),
+            new CompletedBracketMatch(4, 40, 41)
+        });
+
+        Assert.Equal(2, matches.Count);
+        Assert.Equal((1, 10L, (long?)null, true),
+            (matches[0].BracketSlot, matches[0].Player1EntryId, matches[0].Player2EntryId, matches[0].IsBye));
+        Assert.Equal((2, 30L, (long?)40L, false),
+            (matches[1].BracketSlot, matches[1].Player1EntryId, matches[1].Player2EntryId, matches[1].IsBye));
+    }
+
+    [Fact]
     public void SwissNextRound_AllowsRematchWhenNoAlternativePairingExists()
     {
         var players = new[] { Player(1, 1), Player(2, 2) };

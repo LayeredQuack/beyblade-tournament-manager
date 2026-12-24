@@ -1,18 +1,17 @@
 import { Component, computed, input, output } from '@angular/core';
-import { CommonModule } from '@angular/common';
 import { SwissMatchSaveEvent, SwissRowComponent } from '../swiss-row.component/swiss-row.component';
 import { TournamentMatch } from '../../../../../generated/socket-message';
 
 export interface SwissRoundGroup {
   roundNumber: number;
   isComplete: boolean;
+  finished: number;
   matches: TournamentMatch[];
 }
 
 @Component({
   selector: 'app-swiss-display',
-  standalone: true,
-  imports: [CommonModule, SwissRowComponent],
+  imports: [SwissRowComponent],
   templateUrl: './swiss-display.component.html',
   styleUrl: './swiss-display.component.less'
 })
@@ -48,6 +47,7 @@ export class SwissDisplayComponent {
       groups.push({
         roundNumber: roundNum,
         isComplete,
+        finished: roundMatches.filter((m) => m.isCompleted).length,
         matches: roundMatches
       });
 
@@ -60,11 +60,13 @@ export class SwissDisplayComponent {
         groups.push({
           roundNumber: roundNum + 1,
           isComplete: false,
+          finished: 0,
           matches: []
         });
       }
     }
 
-    return groups;
+    // Live events put the round being played on top; archives read in order.
+    return this.readOnly() ? groups : groups.reverse();
   });
 }

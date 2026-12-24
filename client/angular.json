@@ -40,6 +40,10 @@
             ],
             "styles": [
               "node_modules/bootstrap/dist/css/bootstrap.min.css",
+              "node_modules/@fontsource/dela-gothic-one/latin-400.css",
+              "node_modules/@fontsource/barlow-condensed/latin-500.css",
+              "node_modules/@fontsource/barlow-condensed/latin-700.css",
+              "node_modules/@fontsource/barlow-condensed/latin-800.css",
               "src/styles.less"
             ],
             "stylePreprocessorOptions": {

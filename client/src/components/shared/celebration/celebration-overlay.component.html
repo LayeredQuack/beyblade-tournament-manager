@@ -1,0 +1,71 @@
+<div class="visually-hidden" aria-live="polite">
+  @if (banner(); as item) {
+    {{ headline() }}. @if (item.kind === 'victory' || item.kind === 'advance') { {{ item.title }}. } {{ item.subtitle }}
+  }
+</div>
+
+@if (banner(); as item) {
+  @for (shown of [item]; track shown) {
+    <div class="cut-in" [class]="'cut-in ' + shown.kind"
+      [class.is-final]="shown.kind === 'stage' && shown.stage.kind === 'final'"
+      [style.--name-scale]="nameScale()" aria-hidden="true">
+      <div class="band">
+        <div class="speed-lines"></div>
+        <div class="kanji" lang="ja">{{ shown.kanji }}</div>
+        <img class="spinner" src="assets/beyblade-silhouettes/dragoon-gt.png" alt="" width="720" height="720" />
+        <div class="copy">
+          @if (shown.kind === 'victory' || shown.kind === 'advance') {
+            <div class="kicker">{{ shown.title }}</div>
+          }
+          <div class="headline">{{ headline() }}</div>
+          <div class="subline">{{ shown.subtitle }}</div>
+          @if (shown.kind === 'stage' && shown.names.length > 0 && shown.names.length <= 8) {
+            <ul class="qualifiers">
+              @for (name of shown.names; track $index) {
+                <li [style.--i]="$index">{{ name }}</li>
+              }
+            </ul>
+          }
+        </div>
+      </div>
+    </div>
+  }
+}
+
+@if (champion(); as crown) {
+  <div class="ceremony" role="dialog" aria-modal="true" aria-labelledby="champion-name"
+    [style.--reveal]="revealSeconds + 's'" [style.--name-scale]="nameScale()" (keydown.tab)="trapTab($event)"
+    (keydown.shift.tab)="trapTab($event)">
+    <div class="rays" aria-hidden="true"></div>
+    <div class="giant-kanji" lang="ja" aria-hidden="true">優勝</div>
+    <p class="drumroll" aria-hidden="true">And the champion is…</p>
+    <div class="flash" aria-hidden="true"></div>
+
+    <div class="reveal">
+      <p class="event-name">{{ crown.tournamentName }}</p>
+      <div class="medal">
+        <img class="medal-bey" src="assets/beyblade-silhouettes/dranzer-gt.png" alt="" width="720" height="720" />
+        <app-player-avatar [url]="crown.podium.champion.profilePictureUrl" [name]="nameOf(crown.podium.champion)" size="xl" />
+        <svg class="crown" viewBox="0 0 120 72" aria-hidden="true">
+          <path d="M8 62 2 16l28 20L60 2l30 34 28-20-6 46z" fill="#ffc72e" stroke="#7a4a00" stroke-width="4" stroke-linejoin="round" />
+          <circle cx="60" cy="46" r="7" fill="#e5283a" /><circle cx="32" cy="50" r="5" fill="#1f8fe0" /><circle cx="88" cy="50" r="5" fill="#1f8fe0" />
+        </svg>
+      </div>
+      <p class="title">Champion</p>
+      <h2 id="champion-name" class="name">{{ nameOf(crown.podium.champion) }}</h2>
+      <p class="record">{{ crown.wins }} wins, {{ crown.losses }} {{ crown.losses === 1 ? 'loss' : 'losses' }}</p>
+
+      <div class="podium">
+        @if (crown.podium.runnerUp; as second) {
+          <div class="place second"><span class="place-label">2nd</span><span>{{ nameOf(second) }}</span></div>
+        }
+        @if (crown.podium.third; as third) {
+          <div class="place third"><span class="place-label">3rd</span><span>{{ nameOf(third) }}</span></div>
+        }
+      </div>
+    </div>
+
+    <app-confetti class="confetti" />
+    <button #closeButton type="button" class="close-ceremony" (click)="dismiss()">Back to the bracket</button>
+  </div>
+}

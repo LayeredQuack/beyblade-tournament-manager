@@ -11,7 +11,7 @@
 .mode-toggle {
   display: inline-flex;
   padding: 0.2rem;
-  border-radius: 999px;
+  border-radius: 0.2rem;
   background: color-mix(in srgb, @arena-input-bg 90%, transparent);
   border: 1px solid color-mix(in srgb, @arena-accent 28%, transparent);
   box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.25);
@@ -22,11 +22,10 @@
   border: 0;
   background: transparent;
   color: @arena-muted;
-  font-size: 0.72rem;
+  font-size: 1.1rem;
   font-weight: 800;
-  letter-spacing: 0.08em;
   padding: 0.55rem 1rem;
-  border-radius: 999px;
+  border-radius: 0.2rem;
   transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
 
   &:hover {
@@ -34,9 +33,8 @@
   }
 
   &.active {
-    color: #052033;
-    background: linear-gradient(180deg, @arena-accent-strong 0%, @arena-accent 100%);
-    box-shadow: 0 0 0 1px color-mix(in srgb, @arena-accent 40%, transparent), 0 8px 18px color-mix(in srgb, @arena-accent 22%, transparent);
+    color: #14163a;
+    background: #ffc72e;
   }
 }
 

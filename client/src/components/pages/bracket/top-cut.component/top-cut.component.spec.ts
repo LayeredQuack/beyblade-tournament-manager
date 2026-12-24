@@ -1,58 +1,97 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { Subject } from 'rxjs';
+import { TournamentMatch } from '../../../../generated/socket-message';
+import { SaveMatchResultInput, TournamentService } from '../../../../services/tournament-service';
+import { testMatch as match } from '../../../../testing/snapshot';
 import { TopCutComponent } from './top-cut.component';
-import type { BracketMatch } from './bracket.util';
 
 describe('TopCutComponent', () => {
   let component: TopCutComponent;
   let fixture: ComponentFixture<TopCutComponent>;
+  let saved: SaveMatchResultInput[];
+  let errors$: Subject<string>;
 
-  const createMatch = (): BracketMatch => ({
-    id: 'r0-m0',
-    backendMatchId: 42,
-    locked: false,
-    slotA: { player: { entryId: 1 }, score: null },
-    slotB: { player: { entryId: 2 }, score: null },
-  } as unknown as BracketMatch);
+  const semis = (): TournamentMatch[] => [match(10, 'TopCut', 1, 1, [1, 4]), match(11, 'TopCut', 1, 2, [2, 3])];
+  const card = (index: number, round = 0) => component.rounds()[round].matches[index];
+  const show = async (matches: TournamentMatch[]) => {
+    fixture.componentRef.setInput('matches', matches);
+    await fixture.whenStable();
+  };
 
   beforeEach(async () => {
+    saved = [];
+    errors$ = new Subject<string>();
     await TestBed.configureTestingModule({
       imports: [TopCutComponent],
+      providers: [{
+        provide: TournamentService,
+        useValue: { errors$, saveMatchResult: (input: SaveMatchResultInput) => { saved.push(input); return true; } },
+      }],
     }).compileComponents();
 
     fixture = TestBed.createComponent(TopCutComponent);
     component = fixture.componentInstance;
+    fixture.componentRef.setInput('topCutSize', 4);
+    await show(semis());
+  });
+
+  it('only advances a winner once the scores differ', () => {
+    expect(component.canConfirm(card(0))).toBe(false);
+    component.typeScore(card(0), 'A', '3');
+    component.typeScore(card(0), 'B', '3');
+    expect(component.canConfirm(card(0))).toBe(false);
+    component.addFinish(card(0), 'B', 1);
+    expect(component.canConfirm(card(0))).toBe(true);
+    expect(component.leader(card(0))).toBe('B');
+  });
+
+  it('sends the score with matching finishes', () => {
+    component.addFinish(card(0), 'A', 3);
+    component.addFinish(card(0), 'A', 2);
+    component.addFinish(card(0), 'B', 1);
+    component.confirm(card(0));
+    expect(saved).toEqual([expect.objectContaining({
+      matchId: 10, player1Points: 5, player2Points: 1,
+      player1ThreePointFinishes: 1, player1TwoPointFinishes: 1, player2OnePointFinishes: 1,
+    })]);
+  });
+
+  it('keeps an unsaved score when another match is updated', async () => {
+    component.typeScore(card(1), 'A', '4');
+    await show([match(10, 'TopCut', 1, 1, [1, 4], [5, 2]), semis()[1]]);
+    expect(component.draftFor(card(1)).a.points).toBe(4);
+  });
+
+  it('ignores a second click while saving, and allows a retry after an error', () => {
+    component.typeScore(card(0), 'A', '5');
+    component.confirm(card(0));
+    component.confirm(card(0));
+    expect(saved.length).toBe(1);
+
+    errors$.next('Not connected');
+    expect(component.errorFor(card(0))).toBe('Not connected');
+    expect(component.draftFor(card(0)).a.points).toBe(5);
+    component.confirm(card(0));
+    expect(saved.length).toBe(2);
+  });
+
+  it('can correct a saved result', async () => {
+    await show([match(10, 'TopCut', 1, 1, [1, 4], [5, 2]), semis()[1]]);
+    expect(component.isOpen(card(0))).toBe(false);
+    component.startCorrection(card(0));
+    component.typeScore(card(0), 'B', '6');
+    component.confirm(card(0));
+    expect(saved[0]).toEqual(expect.objectContaining({ matchId: 10, player1Points: 5, player2Points: 6 }));
+
+    await show([match(10, 'TopCut', 1, 1, [1, 4], [5, 6]), semis()[1]]);
+    expect(component.isCorrecting(card(0))).toBe(false);
+    expect(component.leader(card(0))).toBe('B');
+  });
+
+  it('keeps opening seeds when live standings re-rank the players', async () => {
+    fixture.componentRef.setInput('standings', [3, 1, 2, 4].map((id) => ({ player: match(0, 'Swiss', 1, 1, [id, null]).player1 })));
     await fixture.whenStable();
-  });
-
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
-  it('requires both match scores before allowing advancement', () => {
-    const match = createMatch();
-    component.draftScores.set({ [match.id]: { a: '', b: '3' } });
-
-    expect(component.canConfirm(match)).toBe(false);
-  });
-
-  it('requires an explicit winner selection when the entered scores are tied', () => {
-    const match = createMatch();
-    component.draftScores.set({ [match.id]: { a: '3', b: '3' } });
-
-    expect(component.needsTieBreak(match)).toBe(true);
-    expect(component.canConfirm(match)).toBe(false);
-
-    component.onTieWinnerChange(match, 'B');
-
-    expect(component.selectedSideByMatch()[match.id]).toBe('B');
-    expect(component.canConfirm(match)).toBe(true);
-  });
-
-  it('allows advancement when entered scores identify a winner', () => {
-    const match = createMatch();
-    component.draftScores.set({ [match.id]: { a: '4', b: '2' } });
-
-    expect(component.needsTieBreak(match)).toBe(false);
-    expect(component.canConfirm(match)).toBe(true);
+    const seeds = new Map(component.players().map((player) => [player.entryId, player.seed]));
+    expect([1, 2, 3, 4].map((id) => seeds.get(id))).toEqual([1, 2, 3, 4]);
   });
 });

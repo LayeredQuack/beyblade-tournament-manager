@@ -38,8 +38,8 @@
 
 <div class="d-flex align-items-center gap-2 mb-3">
   <div class="btn-group ms-auto" role="group" aria-label="Player status">
-    <button type="button" class="btn btn-outline-info" [class.active]="!showInactive()" (click)="setPlayerView(false)">ACTIVE</button>
-    <button type="button" class="btn btn-outline-info" [class.active]="showInactive()" (click)="setPlayerView(true)">INACTIVE</button>
+    <button type="button" class="btn btn-outline-info" [class.active]="!showInactive()" (click)="setPlayerView(false)">Active</button>
+    <button type="button" class="btn btn-outline-info" [class.active]="showInactive()" (click)="setPlayerView(true)">Inactive</button>
   </div>
 </div>
 

@@ -1,55 +1,78 @@
 @import "tokens";
 
+/* "Night stadium": floodlit navy, glowing corners. */
 :root {
   color-scheme: dark;
-  --arena-bg: #0b0f17;
-  --arena-surface: #121826;
-  --arena-surface-2: #182134;
-  --arena-input-bg: #090d16;
-  --arena-border: rgba(148, 163, 184, 0.16);
-  --arena-input-border: rgba(148, 163, 184, 0.28);
-  --arena-accent: #38bdf8;
-  --arena-accent-strong: #56c9fb;
-  --arena-accent-warm: #f59e0b;
+  --arena-display: 'Dela Gothic One', 'Barlow Condensed', sans-serif;
+  --arena-japanese: 'Hiragino Kaku Gothic StdN', 'Hiragino Sans', 'Yu Gothic', 'Noto Sans JP', sans-serif;
+  --arena-bg: #0a0d2b;
+  --arena-surface: #141a45;
+  --arena-surface-2: #1e2659;
+  --arena-input-bg: #0c1036;
+  --arena-border: rgba(160, 176, 255, 0.24);
+  --arena-input-border: #7180c8;
+  --arena-accent: #6fcbff;
+  --arena-accent-strong: #97daff;
+  --arena-accent-warm: #ffc72e;
+  --arena-gold-text: #ffc72e;
   --arena-orange: #fd7e14;
   --arena-orange-hover: #e66d0d;
-  --arena-text: #e2e8f0;
-  --arena-text-bright: #f8fafc;
-  --arena-muted: #94a3b8;
-  --arena-placeholder: #64748b;
+  --arena-blue: #1767d6;
+  --arena-blue-soft: #16306f;
+  --arena-red: #cf2238;
+  --arena-red-soft: #521a3d;
+  --arena-focus: #7fd0ff;
+  --arena-connector: #6d7bd0;
+  --arena-text: #dfe5ff;
+  --arena-text-bright: #ffffff;
+  --arena-muted: #a9b4e4;
+  --arena-placeholder: #8894cc;
   --arena-table-stripe: rgba(255, 255, 255, 0.035);
-  --arena-table-hover: rgba(56, 189, 248, 0.075);
-  --arena-card-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
-  --bs-info: #38bdf8;
-  --bs-info-rgb: 56, 189, 248;
-  --arena-silhouette-opacity: 0.10;
-  --arena-header-silhouette-opacity: 0.12;
+  --arena-table-hover: rgba(111, 203, 255, 0.1);
+  --arena-card-border: 2px solid #35408a;
+  --arena-card-shadow: 0 6px 22px rgba(0, 0, 0, 0.35);
+  --arena-backdrop:
+    radial-gradient(ellipse 60% 42% at 12% 0, rgba(28, 111, 230, 0.5), transparent),
+    radial-gradient(ellipse 60% 42% at 88% 0, rgba(207, 34, 56, 0.4), transparent),
+    repeating-conic-gradient(from 0deg at 50% -12%, rgba(255, 255, 255, 0.035) 0 1.5deg, transparent 1.5deg 5deg);
+  --bs-info: #6fcbff;
+  --bs-info-rgb: 111, 203, 255;
 }
 
+/* "Manga page": ink outlines, hard shadows, halftone. */
 :root[data-bs-theme='light'] {
   color-scheme: light;
-  --arena-bg: #edf2f7;
+  --arena-bg: #dcebff;
   --arena-surface: #ffffff;
-  --arena-surface-2: #e5edf4;
-  --arena-input-bg: #f8fafc;
-  --arena-border: rgba(71, 85, 105, 0.20);
-  --arena-input-border: rgba(71, 85, 105, 0.28);
-  --arena-accent: #087f9f;
-  --arena-accent-strong: #0b91b5;
-  --arena-accent-warm: #c87913;
+  --arena-surface-2: #e4eaf8;
+  --arena-input-bg: #ffffff;
+  --arena-border: rgba(20, 26, 61, 0.2);
+  --arena-input-border: #59638f;
+  --arena-accent: #0a56c2;
+  --arena-accent-strong: #0a5fd6;
+  --arena-accent-warm: #e09a00;
+  --arena-gold-text: #875200;
   --arena-orange: #e87922;
   --arena-orange-hover: #cf6414;
-  --arena-text: #334155;
-  --arena-text-bright: #142235;
-  --arena-muted: #64748b;
-  --arena-placeholder: #8795a7;
-  --arena-table-stripe: rgba(15, 23, 42, 0.035);
-  --arena-table-hover: rgba(8, 127, 159, 0.075);
-  --arena-card-shadow: 0 10px 30px rgba(31, 41, 55, 0.10);
-  --bs-info: #087f9f;
-  --bs-info-rgb: 8, 127, 159;
-  --arena-silhouette-opacity: 0.095;
-  --arena-header-silhouette-opacity: 0.11;
+  --arena-blue: #0a5fd6;
+  --arena-blue-soft: #cfe2ff;
+  --arena-red: #cb1f39;
+  --arena-red-soft: #ffd6da;
+  --arena-focus: #0a5fd6;
+  --arena-connector: #141a3d;
+  --arena-text: #262d55;
+  --arena-text-bright: #10143a;
+  --arena-muted: #4d5880;
+  --arena-placeholder: #6a7399;
+  --arena-table-stripe: rgba(20, 26, 61, 0.035);
+  --arena-table-hover: rgba(10, 95, 214, 0.09);
+  --arena-card-border: 3px solid #141a3d;
+  --arena-card-shadow: 5px 5px 0 #141a3d;
+  --arena-backdrop:
+    radial-gradient(rgba(10, 95, 214, 0.2) 1.6px, transparent 2px) 0 0 / 14px 14px,
+    repeating-conic-gradient(from 0deg at 50% -12%, rgba(255, 255, 255, 0.55) 0 2deg, transparent 2deg 6deg);
+  --bs-info: #0a56c2;
+  --bs-info-rgb: 10, 86, 194;
 }
 
 html,
@@ -60,14 +83,85 @@ body {
 }
 
 body {
-  transition: background-color 180ms ease, color 180ms ease;
+  --bs-body-bg: var(--arena-bg);
+  --bs-body-color: var(--arena-text);
+  --bs-secondary-color: var(--arena-muted);
+  font-family: 'Barlow Condensed', 'Arial Narrow', sans-serif;
+  font-size: 1.15rem;
+  font-weight: 500;
+
+  &::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    background: var(--arena-backdrop);
+  }
 }
+
+::selection { color: #14163a; background: #ffc72e; }
+
+h2, .h4, .h5 { font-family: var(--arena-display); font-weight: 400 !important; color: var(--arena-text-bright); }
+.small, small, .form-text { font-size: 1.05rem; }
+.text-bg-info { color: #14163a !important; background: #ffc72e !important; }
+.text-secondary { color: var(--arena-muted) !important; }
+
+.card {
+  background: var(--arena-surface) !important;
+  border: var(--arena-card-border) !important;
+  border-radius: 0 !important;
+  box-shadow: var(--arena-card-shadow);
+}
+
+.card-header { font-family: var(--arena-display); font-weight: 400 !important; font-size: 1.2rem; }
+.card-header :is(.small, .form-label, input, .badge) { font-family: 'Barlow Condensed', 'Arial Narrow', sans-serif; }
+.table-responsive .table { font-size: 1.1rem; }
+
+.btn {
+  --bs-btn-border-radius: 0.2rem;
+  font-size: 1.15rem;
+  font-weight: 700;
+
+  &:focus-visible { outline: 3px solid var(--arena-focus); outline-offset: 2px; box-shadow: none; }
+}
+.btn-sm { font-size: 1.05rem; }
+
+.btn-primary, .btn-warning, .btn-info {
+  --bs-btn-color: #14163a;
+  --bs-btn-bg: #ffc72e;
+  --bs-btn-border-color: #ffc72e;
+  --bs-btn-hover-color: #14163a;
+  --bs-btn-hover-bg: #ffdb73;
+  --bs-btn-hover-border-color: #ffdb73;
+  --bs-btn-active-color: #14163a;
+  --bs-btn-active-bg: #f0b400;
+  --bs-btn-active-border-color: #f0b400;
+  --bs-btn-disabled-color: var(--arena-muted);
+  --bs-btn-disabled-bg: var(--arena-surface-2);
+  --bs-btn-disabled-border-color: var(--arena-surface-2);
+  --bs-btn-disabled-opacity: 1;
+}
+
+.btn-outline-secondary {
+  --bs-btn-color: var(--arena-text);
+  --bs-btn-border-color: var(--arena-input-border);
+  --bs-btn-hover-color: var(--arena-text-bright);
+  --bs-btn-hover-bg: var(--arena-surface-2);
+}
+
+.btn-outline-danger {
+  --bs-btn-color: var(--arena-text-bright);
+  --bs-btn-border-color: var(--arena-red);
+  --bs-btn-hover-bg: var(--arena-red);
+  --bs-btn-disabled-color: var(--arena-muted);
+}
+
+.popover { --bs-popover-max-width: 26rem; font-family: inherit; font-size: 1.1rem; }
 
 .arena-card {
   background-color: var(--arena-surface);
   color: var(--arena-text);
   border: 1px solid var(--arena-border);
-  border-radius: 0.75rem;
   box-shadow: var(--arena-card-shadow);
 }
 
@@ -100,9 +194,7 @@ body {
 
 .arena-table-header th,
 .table th {
-  font-size: 0.85rem;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+  font-size: 1.05rem;
   color: var(--arena-muted);
 }
 
@@ -160,17 +252,16 @@ html[data-bs-theme='light'] {
     --bs-btn-active-bg: var(--arena-surface-2);
     --bs-btn-active-border-color: var(--arena-accent);
   }
+}
 
-  .table-dark {
-    --bs-table-color: var(--arena-text);
-    --bs-table-bg: var(--arena-surface);
-    --bs-table-border-color: var(--arena-border);
-    --bs-table-striped-bg: var(--arena-table-stripe);
-    --bs-table-striped-color: var(--arena-text);
-    --bs-table-active-bg: var(--arena-table-hover);
-    --bs-table-active-color: var(--arena-text-bright);
-    --bs-table-hover-bg: var(--arena-table-hover);
-    --bs-table-hover-color: var(--arena-text-bright);
-  }
-
+.table-dark {
+  --bs-table-color: var(--arena-text);
+  --bs-table-bg: var(--arena-surface);
+  --bs-table-border-color: var(--arena-border);
+  --bs-table-striped-bg: var(--arena-table-stripe);
+  --bs-table-striped-color: var(--arena-text);
+  --bs-table-active-bg: var(--arena-table-hover);
+  --bs-table-active-color: var(--arena-text-bright);
+  --bs-table-hover-bg: var(--arena-table-hover);
+  --bs-table-hover-color: var(--arena-text-bright);
 }

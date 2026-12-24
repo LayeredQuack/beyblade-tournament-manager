@@ -1,5 +1,6 @@
 import { Component, computed, effect, inject, OnInit, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
+import { CelebrationService } from '../../../services/celebration.service';
 import { TournamentService } from '../../../services/tournament-service';
 import {
   TournamentMatch,
@@ -9,19 +10,20 @@ import {
 } from '../../../generated/socket-message';
 import { SwissDisplayComponent } from '../bracket/swiss/swiss-display.component/swiss-display.component';
 import { TopCutComponent } from '../bracket/top-cut.component/top-cut.component';
+import { StandingsTableComponent } from '../bracket/standings-table.component';
 import { sortTournamentStandings } from '../bracket/standings.util';
 
 type StageView = 'swiss' | 'top-cut';
 
 @Component({
   selector: 'app-tournament-history-page',
-  standalone: true,
-  imports: [DatePipe, SwissDisplayComponent, TopCutComponent],
+  imports: [DatePipe, StandingsTableComponent, SwissDisplayComponent, TopCutComponent],
   templateUrl: './tournament-history-page.component.html',
   styleUrl: './tournament-history-page.component.less',
 })
 export class TournamentHistoryPageComponent implements OnInit {
   private readonly tournamentService = inject(TournamentService);
+  private readonly celebrations = inject(CelebrationService);
   private requestedHistory = false;
 
   protected readonly history = this.tournamentService.pastTournaments;
@@ -68,6 +70,10 @@ export class TournamentHistoryPageComponent implements OnInit {
 
   protected selectTournament(tournament: TournamentSummary): void {
     this.tournamentService.selectHistoricalTournament(tournament.id);
+  }
+
+  protected crown(snapshot: TournamentSnapshot): void {
+    this.celebrations.crown(snapshot);
   }
 
   protected clearSelection(): void {

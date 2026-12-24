@@ -1,11 +1,13 @@
 import { DOCUMENT } from '@angular/common';
-import { Component, DestroyRef, inject, OnInit, signal } from '@angular/core';
+import { Component, DestroyRef, effect, inject, OnInit, signal } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
-import { NgbDropdownModule, NgbNavModule } from '@ng-bootstrap/ng-bootstrap';
+import { NgbDropdownModule } from '@ng-bootstrap/ng-bootstrap';
+import { CelebrationOverlayComponent } from '../components/shared/celebration/celebration-overlay.component';
 import { SocketMessageTypes } from '../generated/socket-message';
 import { ConnectionStatus, WebSocketService } from '../services/web-socket.service';
 import { RestTargetSettingsService } from '../services/rest-target-settings.service';
+import { SoundService } from '../services/sound.service';
 
 interface NavTab {
   id: string;
@@ -15,8 +17,7 @@ interface NavTab {
 
 @Component({
   selector: 'app-root',
-  standalone: true,
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, NgbNavModule, NgbDropdownModule],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, NgbDropdownModule, CelebrationOverlayComponent],
   templateUrl: './app.html',
   styleUrl: './app.less'
 })
@@ -26,18 +27,12 @@ export class App implements OnInit {
   private readonly destroyRef = inject(DestroyRef);
   private readonly restTargetSettings = inject(RestTargetSettingsService);
 
-  private readonly availableSilhouettes = [
-    'assets/beyblade-silhouettes/draciel-g.png',
-    'assets/beyblade-silhouettes/dragoon-gt.png',
-    'assets/beyblade-silhouettes/dranzer-gt.png'
-  ];
+  protected readonly sound = inject(SoundService);
 
   protected readonly title = 'Beyblade Tournament Manager';
-  protected readonly subtitle = 'Match Organizer';
   protected readonly serverVersion = signal('Connecting…');
   protected readonly settingsAnimation = signal<'open' | 'close' | ''>('');
   protected readonly theme = signal<'dark' | 'light'>('dark');
-  protected readonly backgroundSilhouette = signal('assets/beyblade-silhouettes/draciel-g.png');
   protected readonly settingsModalOpen = signal(false);
   protected readonly restTargetIpDraft = signal('localhost');
   protected readonly restTargetPortDraft = signal('9001');
@@ -45,16 +40,42 @@ export class App implements OnInit {
   protected readonly settingsError = signal('');
 
   protected readonly tabs: NavTab[] = [
-    { id: 'bracket', label: 'Bracket Page', path: '/bracket' },
-    { id: 'manage-tournament', label: 'Manage Tournament', path: '/manage-tournament' },
-    { id: 'manage-players', label: 'Manage Bladers', path: '/manage-players' },
-    { id: 'history', label: 'Tournament History', path: '/history' }
+    { id: 'bracket', label: 'Bracket', path: '/bracket' },
+    { id: 'manage-tournament', label: 'Tournament', path: '/manage-tournament' },
+    { id: 'manage-players', label: 'Bladers', path: '/manage-players' },
+    { id: 'history', label: 'Hall of Champions', path: '/history' }
   ];
 
   protected readonly wsStatus = toSignal<ConnectionStatus, ConnectionStatus>(
     this.ws.status$,
     { initialValue: 'disconnected' }
   );
+  /** Set after a short grace period, so a quick reconnect does not flash a warning. */
+  protected readonly showOffline = signal(false);
+
+  constructor() {
+    effect((onCleanup) => {
+      if (this.wsStatus() === 'connected') {
+        this.showOffline.set(false);
+        return;
+      }
+      const timer = setTimeout(() => this.showOffline.set(true), 1200);
+      onCleanup(() => clearTimeout(timer));
+    });
+  }
+
+  protected toggleSound(): void {
+    this.sound.setEnabled(!this.sound.enabled());
+    this.testSound();
+  }
+
+  protected testSound(): void {
+    this.sound.play((board) => board.victory());
+  }
+
+  protected onVolumeInput(event: Event): void {
+    this.sound.setVolume(Number((event.target as HTMLInputElement).value));
+  }
 
   protected onSettingsOpenChange(isOpen: boolean): void {
     this.settingsAnimation.set(isOpen ? 'open' : 'close');
@@ -132,14 +153,8 @@ export class App implements OnInit {
     this.document.documentElement.setAttribute('data-bs-theme', theme);
   }
 
-  private selectBackgroundSilhouette(): void {
-    const index = Math.floor(Math.random() * this.availableSilhouettes.length);
-    this.backgroundSilhouette.set(this.availableSilhouettes[index] ?? 'assets/beyblade-silhouettes/draciel-g.png');
-  }
-
   ngOnInit(): void {
     this.restoreTheme();
-    this.selectBackgroundSilhouette();
 
     this.ws.messages$
       .pipe(takeUntilDestroyed(this.destroyRef))

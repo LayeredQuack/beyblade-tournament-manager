@@ -12,10 +12,10 @@
 
   <div class="mode-toggle" role="group" aria-label="Create or edit tournament">
     <button type="button" class="mode-toggle-btn" [class.active]="isCreate()" (click)="setMode('create')">
-      CREATE TOURNAMENT
+      Create tournament
     </button>
     <button type="button" class="mode-toggle-btn" [class.active]="isEdit()" (click)="setMode('edit')">
-      EDIT TOURNAMENT
+      Edit tournament
     </button>
   </div>
 </div>
@@ -230,6 +230,12 @@
                   <button type="button" class="btn btn-outline-secondary btn-sm" (click)="cancelSwap()">
                     Cancel
                   </button>
+                  } @else if (dropEntryId() === player.entryId) {
+                  <div class="d-inline-flex gap-1">
+                    <button type="button" class="btn btn-danger btn-sm" [disabled]="isSubmitting()"
+                      (click)="dropPlayer(player)">Drop {{ player.displayName }}</button>
+                    <button type="button" class="btn btn-outline-secondary btn-sm" (click)="dropEntryId.set(null)">Keep</button>
+                  </div>
                   } @else {
                   <div class="d-inline-flex gap-1">
                     <button type="button" class="btn btn-outline-info btn-sm" [disabled]="isSubmitting()"
@@ -237,7 +243,7 @@
                       Swap
                     </button>
                     <button type="button" class="btn btn-outline-danger btn-sm"
-                      [disabled]="isSubmitting() || activeRosterCount() <= 1" (click)="dropPlayer(player)">
+                      [disabled]="isSubmitting() || activeRosterCount() <= 1" (click)="dropEntryId.set(player.entryId)">
                       Drop
                     </button>
                   </div>

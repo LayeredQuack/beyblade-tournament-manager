@@ -1,0 +1,72 @@
+import type { TournamentMatch, TournamentPlayer, TournamentSnapshot } from '../generated/socket-message';
+
+export const testPlayer = (entryId: number): TournamentPlayer => ({
+  entryId,
+  playerId: entryId,
+  username: `player${entryId}`,
+  displayName: `Player ${entryId}`,
+  profilePictureUrl: null,
+  seed: entryId,
+  isEliminated: false,
+  isDropped: false,
+  externalUsername: null,
+  platform: null,
+  combo: null,
+});
+
+export const testMatch = (
+  id: number,
+  stage: 'Swiss' | 'TopCut' | 'ThirdPlace',
+  roundNumber: number,
+  bracketSlot: number,
+  [first, second]: [number, number | null],
+  score?: [number, number],
+): TournamentMatch => ({
+  id,
+  tournamentId: 7,
+  stage,
+  roundNumber,
+  bracketSlot,
+  player1: testPlayer(first),
+  player2: second === null ? null : testPlayer(second),
+  winnerEntryId: second === null ? first : score ? (score[0] > score[1] ? first : second) : null,
+  player1Points: score?.[0] ?? null,
+  player2Points: score?.[1] ?? null,
+  isBye: second === null,
+  isCompleted: second === null || score !== undefined,
+  completedAt: null,
+  player1ThreePointFinishes: 0,
+  player1TwoPointFinishes: 0,
+  player1OnePointFinishes: 0,
+  player2ThreePointFinishes: 0,
+  player2TwoPointFinishes: 0,
+  player2OnePointFinishes: 0,
+  player1Beyblades: '',
+  player2Beyblades: '',
+});
+
+export const testSnapshot = (
+  status: string,
+  currentRound: number,
+  matches: TournamentMatch[],
+  overrides: Partial<TournamentSnapshot['tournament']> = {},
+): TournamentSnapshot => ({
+  tournament: {
+    id: 7,
+    name: 'Test Cup',
+    status,
+    swissRoundsTotal: 3,
+    currentRound,
+    topCutSize: 4,
+    playerCount: 4,
+    createdAt: '2026-01-01T00:00:00Z',
+    completedAt: null,
+    includeThirdPlaceMatch: true,
+    championName: null,
+    shouldPostRestUpdates: false,
+    ...overrides,
+  },
+  players: [1, 2, 3, 4].map(testPlayer),
+  matches,
+  standings: [],
+} as TournamentSnapshot);

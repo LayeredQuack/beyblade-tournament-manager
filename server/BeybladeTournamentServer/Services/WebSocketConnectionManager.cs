@@ -16,6 +16,13 @@ public sealed class WebSocketConnectionManager
         public SemaphoreSlim SendLock { get; } = new(1, 1);
     }
 
+    /// <summary>
+    /// A sleeping phone keeps its socket "open" but stops reading. Without a limit, sending
+    /// to it blocks forever and every operator save hangs behind it. Such clients are dropped;
+    /// the browser reconnects and reloads the current state when it wakes up.
+    /// </summary>
+    private static readonly TimeSpan SendTimeout = TimeSpan.FromSeconds(3);
+
     private readonly ConcurrentDictionary<Guid, Connection> _connections = new();
     private readonly ILogger<WebSocketConnectionManager> _logger;
 
@@ -76,7 +83,19 @@ public sealed class WebSocketConnectionManager
         string message,
         CancellationToken cancellationToken)
     {
-        await connection.SendLock.WaitAsync(cancellationToken);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(SendTimeout);
+
+        try
+        {
+            await connection.SendLock.WaitAsync(timeout.Token);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            DropUnresponsive(connectionId, connection);
+            return;
+        }
+
         try
         {
             if (connection.Socket.State != WebSocketState.Open)
@@ -90,11 +109,15 @@ public sealed class WebSocketConnectionManager
                 new ArraySegment<byte>(bytes),
                 WebSocketMessageType.Text,
                 endOfMessage: true,
-                cancellationToken);
+                timeout.Token);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             throw;
+        }
+        catch (OperationCanceledException)
+        {
+            DropUnresponsive(connectionId, connection);
         }
         catch (Exception ex) when (ex is WebSocketException or ObjectDisposedException or InvalidOperationException)
         {
@@ -105,5 +128,12 @@ public sealed class WebSocketConnectionManager
         {
             connection.SendLock.Release();
         }
+    }
+
+    private void DropUnresponsive(Guid connectionId, Connection connection)
+    {
+        _logger.LogWarning("Dropping WebSocket client {ConnectionId}: it stopped receiving updates.", connectionId);
+        _connections.TryRemove(connectionId, out _);
+        connection.Socket.Abort();
     }
 }

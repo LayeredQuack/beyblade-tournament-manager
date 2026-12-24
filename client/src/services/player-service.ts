@@ -92,15 +92,13 @@ export class PlayerService {
       profilePictureUrl: input.profilePictureUrl,
       contactInfo: input.contactInfo.trim() || null,
     };
-    this.sendEnvelope(SocketMessageTypes.updatePlayer, payload);
-    return true;
+    return this.sendCommand(SocketMessageTypes.updatePlayer, payload);
   }
 
   setPlayerDisabled(playerId: number, isDisabled: boolean): boolean {
     if (playerId <= 0) return false;
     const payload: SetPlayerDisabledRequestPayload = { playerId, isDisabled };
-    this.sendEnvelope(SocketMessageTypes.setPlayerDisabled, payload);
-    return true;
+    return this.sendCommand(SocketMessageTypes.setPlayerDisabled, payload);
   }
 
   createPlayer(
@@ -128,17 +126,22 @@ export class PlayerService {
       profilePictureUrl,
       contactInfo: contactInfo.trim() || null,
     };
-    this.sendEnvelope(SocketMessageTypes.createPlayer, payload);
-    return true;
+    return this.sendCommand(SocketMessageTypes.createPlayer, payload);
   }
 
-  private sendEnvelope<TPayload>(type: string, payload: TPayload): void {
+  private sendCommand<TPayload>(type: string, payload: TPayload): boolean {
+    if (this.sendEnvelope(type, payload)) return true;
+    this.errorSubject.next('Not connected to the tournament server, so nothing was saved. Try again once reconnected.');
+    return false;
+  }
+
+  private sendEnvelope<TPayload>(type: string, payload: TPayload): boolean {
     const envelope: SocketEnvelope<TPayload> = {
       type,
       requestId: null,
       payload,
     };
-    this.ws.sendJson(envelope);
+    return this.ws.sendJson(envelope);
   }
 
   private handleSocketMessage(raw: string): void {

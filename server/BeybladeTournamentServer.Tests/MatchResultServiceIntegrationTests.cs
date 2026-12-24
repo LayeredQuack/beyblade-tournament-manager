@@ -83,7 +83,7 @@ public sealed class MatchResultServiceIntegrationTests
   }
 
   [Fact]
-  public async Task CorrectingKnockoutMatch_AfterNextRoundGenerated_IsRejectedWithoutChanges()
+  public async Task CorrectingKnockoutWinner_AfterNextRoundPlayed_IsRejectedWithoutChanges()
   {
     await using var fixture = await TournamentFixture.CreateAsync(playerCount: 4, swissRounds: 1, topCutSize: 4);
     var swissMatches = await fixture.GetMatchesAsync(MatchStageValues.Swiss, roundNumber: 1);
@@ -105,7 +105,9 @@ public sealed class MatchResultServiceIntegrationTests
           Player1ThreePointFinishes: 1, Player2TwoPointFinishes: 1));
     }
 
-    Assert.Single(await fixture.GetMatchesAsync(MatchStageValues.TopCut, roundNumber: 2));
+    var final = Assert.Single(await fixture.GetMatchesAsync(MatchStageValues.TopCut, roundNumber: 2));
+    await fixture.MatchResults.RecordMatchResultAsync(new RecordMatchResultRequestPayload(
+        fixture.TournamentId, final.MatchId, Player1Points: 3, Player2Points: 0));
 
     var target = semifinals[0];
     var resultBefore = await fixture.GetMatchResultAsync(target.MatchId);
@@ -117,10 +119,31 @@ public sealed class MatchResultServiceIntegrationTests
             fixture.TournamentId, target.MatchId, Player1Points: 1, Player2Points: 3,
             Player1OnePointFinishes: 1, Player2ThreePointFinishes: 1)));
 
-    Assert.Contains("later bracket round has already been generated", exception.Message);
+    Assert.Contains("later round has already been played", exception.Message);
     Assert.Equal(resultBefore, await fixture.GetMatchResultAsync(target.MatchId));
     Assert.Equal(player1StatsBefore, await fixture.GetEntryStatsAsync(target.Player1EntryId));
     Assert.Equal(player2StatsBefore, await fixture.GetEntryStatsAsync(target.Player2EntryId));
+  }
+
+  [Fact]
+  public async Task CorrectingKnockoutWinner_BeforeNextRoundPlayed_RebuildsNextRound()
+  {
+    await using var fixture = await TournamentFixture.CreateAsync(playerCount: 4, swissRounds: 0, topCutSize: 4);
+    var semifinals = await fixture.GetMatchesAsync(MatchStageValues.TopCut, roundNumber: 1);
+    foreach (var match in semifinals)
+    {
+      await fixture.MatchResults.RecordMatchResultAsync(new RecordMatchResultRequestPayload(
+          fixture.TournamentId, match.MatchId, Player1Points: 3, Player2Points: 2));
+    }
+
+    await fixture.MatchResults.RecordMatchResultAsync(new RecordMatchResultRequestPayload(
+        fixture.TournamentId, semifinals[0].MatchId, Player1Points: 1, Player2Points: 3));
+
+    var final = Assert.Single(await fixture.GetMatchesAsync(MatchStageValues.TopCut, roundNumber: 2));
+    Assert.Equal(semifinals[0].Player2EntryId, final.Player1EntryId);
+    Assert.True(await fixture.IsEntryEliminatedAsync(semifinals[0].Player1EntryId));
+    Assert.False(await fixture.IsEntryEliminatedAsync(semifinals[0].Player2EntryId));
+    Assert.Equal((0, 1, 1, 3, 0, 0, 0), await fixture.GetEntryStatsAsync(semifinals[0].Player1EntryId));
   }
 
   [Fact]

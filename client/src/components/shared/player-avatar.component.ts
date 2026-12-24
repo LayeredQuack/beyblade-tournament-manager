@@ -8,6 +8,7 @@ import { Component, computed, effect, input, signal } from '@angular/core';
       <img
         class="player-avatar"
         [class.player-avatar-lg]="size() === 'lg'"
+        [class.player-avatar-xl]="size() === 'xl'"
         [src]="src()"
         [alt]="alt()"
         (error)="failed.set(true)"
@@ -16,6 +17,8 @@ import { Component, computed, effect, input, signal } from '@angular/core';
       <span
         class="player-avatar player-avatar-fallback"
         [class.player-avatar-lg]="size() === 'lg'"
+        [class.player-avatar-xl]="size() === 'xl'"
+        role="img"
         [attr.aria-label]="alt()"
       >{{ initials() }}</span>
     }
@@ -37,6 +40,16 @@ import { Component, computed, effect, input, signal } from '@angular/core';
       width: 4.5rem;
       height: 4.5rem;
     }
+    .player-avatar-xl {
+      width: var(--avatar-size, 9rem);
+      height: var(--avatar-size, 9rem);
+      border: 0;
+    }
+    .player-avatar-xl.player-avatar-fallback {
+      color: #14163a;
+      background: #ffe9ad;
+      font-size: calc(var(--avatar-size, 9rem) * 0.4);
+    }
     .player-avatar-fallback {
       display: inline-flex;
       align-items: center;
@@ -55,7 +68,7 @@ import { Component, computed, effect, input, signal } from '@angular/core';
 export class PlayerAvatarComponent {
   readonly url = input<string | null>(null);
   readonly name = input('');
-  readonly size = input<'sm' | 'lg'>('sm');
+  readonly size = input<'sm' | 'lg' | 'xl'>('sm');
 
   protected readonly failed = signal(false);
   protected readonly src = computed(() => {

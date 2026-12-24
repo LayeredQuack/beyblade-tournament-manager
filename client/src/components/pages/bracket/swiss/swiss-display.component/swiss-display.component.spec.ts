@@ -12,6 +12,7 @@ describe("SwissDisplayComponent", () => {
 
     fixture = TestBed.createComponent(SwissDisplayComponent);
     component = fixture.componentInstance;
+    fixture.componentRef.setInput('matches', []);
     await fixture.whenStable();
   });
 

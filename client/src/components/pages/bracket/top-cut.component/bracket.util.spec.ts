@@ -2,7 +2,7 @@ import { TournamentMatch, TournamentPlayer } from '../../../../generated/socket-
 import { buildEmptyBracket, clampTopCutSize, hydrateBracketFromMatches, seedPlayersIntoBracket, BracketPlayer, toBackendScoreOrder } from './bracket.util';
 
 function player(entryId: number): TournamentPlayer {
-  return { entryId, playerId: entryId, username: `p${entryId}`, displayName: `Player ${entryId}`, profilePictureUrl: null, seed: entryId, isEliminated: false, isDropped: false };
+  return { entryId, playerId: entryId, username: `p${entryId}`, displayName: `Player ${entryId}`, profilePictureUrl: null, seed: entryId, isEliminated: false, isDropped: false, externalUsername: null, platform: null, combo: null, };
 }
 
 function bracketPlayer(entryId: number): BracketPlayer {

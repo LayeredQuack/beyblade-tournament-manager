@@ -1,308 +1,113 @@
-<section class="top-cut">
-  <header class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
-    <div>
-      <h5 class="mb-1 text-light">Top Cut</h5>
-      <p class="top-cut-subtitle small mb-0">
-        Single elimination &middot; seeded by rank
-        @if (hasPlayers()) {
-        &middot; {{ seededPlayers().length }} / {{ size() }} bladers
-        }
-      </p>
-    </div>
-
-    <div class="d-flex flex-wrap align-items-center gap-2">
-      @if (champion(); as champ) {
-      <span class="badge text-bg-warning text-dark px-3 py-2 champion-badge">
-        Champion: {{ champ.displayName }}
-      </span>
-      }
-      @if (thirdPlaceFinisher(); as third) {
-      <span class="badge text-bg-secondary px-3 py-2">
-        3rd: {{ third.displayName }}
-      </span>
-      }
-
-      <div class="btn-group btn-group-sm" role="group" aria-label="Top cut view">
-        <button type="button" class="btn btn-outline-info" [class.active]="viewMode() === 'bracket'"
-          (click)="setView('bracket')">
-          Bracket
-        </button>
-        <button type="button" class="btn btn-outline-info" [class.active]="viewMode() === 'table'"
-          (click)="setView('table')">
-          Table
-        </button>
-      </div>
-    </div>
-  </header>
-
-  @if (!hasPlayers()) {
-  <div class="alert top-cut-alert mb-0">
-    Not enough bladers to build a top cut. Complete Swiss / pool matches first, then pass those
-    results in <code>matches</code>.
-  </div>
-  } @else {
-  <div class="seed-strip d-flex flex-wrap gap-2 mb-3">
-    @for (player of seededPlayers(); track player.id) {
-    <span class="badge rounded-pill seed-chip" [ngbTooltip]="player.displayName">
-      <span class="seed-num">#{{ player.seed }}</span>
-      {{ player.displayName }}
-    </span>
-    }
+@if (!hasPlayers()) {
+  <p class="empty">The top cut begins when the last Swiss battle is finished.</p>
+} @else {
+  <div class="view-toggle" role="group" aria-label="Top cut view">
+    <button type="button" [attr.aria-pressed]="viewMode() === 'bracket'" (click)="setView('bracket')">Bracket</button>
+    <button type="button" [attr.aria-pressed]="viewMode() === 'table'" (click)="setView('table')">List</button>
   </div>
 
   @if (viewMode() === 'bracket') {
-  <div class="bracket-scroll">
-    <div class="bracket" [style.--rounds]="rounds().length + (thirdPlace() || champion() ? 1 : 0)">
-      @for (round of rounds(); track round.roundIndex) {
-      <div class="bracket-round" [attr.data-round]="round.roundIndex">
-        <h6 class="round-title">{{ round.name }}</h6>
-        <div class="round-matches">
-          @for (match of round.matches; track trackMatch($index, match)) {
-          <div class="match-slot">
-            <ng-container *ngTemplateOutlet="matchCard; context: { match }" />
-          </div>
-          }
-        </div>
-      </div>
-      }
-
-      <div class="bracket-round extras">
-        <h6 class="round-title">Results</h6>
-        <div class="round-matches extras-stack">
-          @if (thirdPlace(); as tp) {
-          <div class="match-slot">
-            <ng-container *ngTemplateOutlet="matchCard; context: { match: tp }" />
-          </div>
-          }
-          <div class="match-slot">
-            <div class="card champion-card shadow-sm">
-              <div class="card-body py-3 text-center">
-                <div class="champion-heading text-uppercase mb-2"><span aria-hidden="true">🏆</span> Champion <span aria-hidden="true">🏆</span></div>
-                @if (champion(); as champ) {
-                <div class="d-flex flex-column align-items-center gap-2">
-                  <ng-container *ngTemplateOutlet="avatar; context: { player: champ, size: 56 }" />
-                  <div class="champion-name fw-bold text-light">{{ champ.displayName }}</div>
-                  <span class="badge text-bg-warning text-dark">#{{ champ.seed }} seed</span>
-                </div>
-                } @else {
-                <div class="top-cut-muted small">TBD</div>
-                }
-              </div>
+    <div class="bracket-scroll" tabindex="0" role="region" aria-label="Top cut bracket">
+      <div class="bracket" [style.--rounds]="rounds().length">
+        @for (round of rounds(); track round.roundIndex; let last = $last) {
+          <section class="round" [class.last]="last" [attr.aria-label]="round.name">
+            <h3>{{ round.name }}</h3>
+            <div class="slots">
+              @for (match of round.matches; track match.id) {
+                <div class="slot"><ng-container *ngTemplateOutlet="matchCard; context: { match }" /></div>
+              }
+            </div>
+          </section>
+        }
+        <section class="round crown-round" aria-label="Champion">
+          <h3>Champion</h3>
+          <div class="slots">
+            <div class="throne" [class.taken]="champion()">
+              @if (champion(); as champ) {
+                <app-player-avatar [url]="champ.profilePicture" [name]="champ.displayName" size="lg" />
+                <strong>{{ champ.displayName }}</strong>
+              } @else {
+                <span class="question" aria-hidden="true">?</span>
+                <span>Who takes the crown?</span>
+              }
             </div>
           </div>
-        </div>
+        </section>
       </div>
-    </div>
-  </div>
-  } @else {
-  <div class="table-responsive">
-    <table class="table table-dark table-striped table-hover table-bordered align-middle mb-0 top-cut-table">
-      <thead>
-        <tr>
-          <th scope="col">Round</th>
-          <th scope="col">Match</th>
-          <th scope="col">Blader A</th>
-          <th scope="col" class="text-center">Score</th>
-          <th scope="col">Blader B</th>
-          <th scope="col" class="text-center">Score</th>
-          <th scope="col">Status</th>
-          @if (!readOnly()) {
-          <th scope="col" class="text-end">Action</th>
-          }
-        </tr>
-      </thead>
-      <tbody>
-        @for (row of tableMatches(); track row.match.id) {
-        <tr [class.table-active]="row.match.locked && row.match.isFinal">
-          <td class="text-nowrap">{{ row.roundName }}</td>
-          <td>{{ row.match.label }}</td>
-          <td>
-            <ng-container
-              *ngTemplateOutlet="playerCell; context: { slot: row.match.slotA, match: row.match, side: 'A' }" />
-          </td>
-          <td class="text-center score-cell">
-            <ng-container *ngTemplateOutlet="scoreInput; context: { match: row.match, side: 'a' }" />
-          </td>
-          <td>
-            <ng-container
-              *ngTemplateOutlet="playerCell; context: { slot: row.match.slotB, match: row.match, side: 'B' }" />
-          </td>
-          <td class="text-center score-cell">
-            <ng-container *ngTemplateOutlet="scoreInput; context: { match: row.match, side: 'b' }" />
-          </td>
-          <td>
-            @if (row.match.locked) {
-            <span class="badge text-bg-success">Final</span>
-            } @else if (!row.match.slotA.player || !row.match.slotB.player) {
-            <span class="badge text-bg-secondary">Waiting</span>
-            } @else {
-            <span class="badge text-bg-info text-dark">Ready</span>
-            }
-          </td>
-          @if (!readOnly()) {
-          <td class="text-end text-nowrap">
-            <ng-container *ngTemplateOutlet="matchActions; context: { match: row.match }" />
-          </td>
-          }
-        </tr>
-        }
-      </tbody>
-    </table>
-  </div>
-  }
-  }
-</section>
-
-<ng-template #matchCard let-match="match">
-  <div class="card match-card shadow-sm" [class.locked]="match.locked"
-    [class.bye]="match.slotA.isBye || match.slotB.isBye" [class.third]="match.isThirdPlace"
-    [class.final-match]="match.isFinal">
-    <div class="card-header py-1 px-2 d-flex justify-content-between align-items-center">
-      <span class="small fw-semibold">
-        @if (match.isThirdPlace) {
-        3rd Place
-        } @else if (match.isFinal) {
-        Finals
-        } @else {
-        Match {{ match.matchIndex + 1 }}
-        }
-      </span>
-      @if (match.locked) {
-      <span class="badge text-bg-success">Done</span>
-      } @else if (match.slotA.isBye || match.slotB.isBye) {
-      <span class="badge text-bg-secondary">Bye</span>
+      @if (thirdPlace(); as third) {
+        <section class="third-place" aria-label="3rd place">
+          <h3>3rd place</h3>
+          <ng-container *ngTemplateOutlet="matchCard; context: { match: third }" />
+        </section>
       }
     </div>
-
-    <div class="list-group list-group-flush">
-      <ng-container *ngTemplateOutlet="slotRow; context: { match, slot: match.slotA, side: 'A' }" />
-      <ng-container *ngTemplateOutlet="slotRow; context: { match, slot: match.slotB, side: 'B' }" />
+  } @else {
+    <div class="match-list">
+      @for (row of tableMatches(); track row.match.id) {
+        <section>
+          <h3>{{ row.roundName }}@if (!row.match.isFinal && !row.match.isThirdPlace) { · {{ row.match.matchIndex + 1 }} }</h3>
+          <ng-container *ngTemplateOutlet="matchCard; context: { match: row.match }" />
+        </section>
+      }
     </div>
+  }
+}
 
-    @if (errorByMatch()[match.id]) {
-    <div class="card-body py-1 px-2">
-      <div class="text-danger small mb-0">{{ errorByMatch()[match.id] }}</div>
-    </div>
+<ng-template #matchCard let-match="match">
+  <article class="match" [class.locked]="match.locked && !isCorrecting(match)" [class.open]="isOpen(match)"
+    [class.final]="match.isFinal">
+    <ng-container *ngTemplateOutlet="slotRow; context: { match, slot: match.slotA, side: 'A' }" />
+    <ng-container *ngTemplateOutlet="slotRow; context: { match, slot: match.slotB, side: 'B' }" />
+
+    @if (errorFor(match); as error) { <p class="problem" role="alert">{{ error }}</p> }
+
+    @if (isOpen(match)) {
+      <div class="actions">
+        @if (isCorrecting(match)) {
+          <button type="button" class="btn btn-sm btn-outline-secondary" [disabled]="isPending(match)"
+            (click)="cancelCorrection(match)">Cancel</button>
+        }
+        <button type="button" class="btn btn-sm btn-primary" [disabled]="!canConfirm(match)" (click)="confirm(match)">
+          {{ isPending(match) ? 'Saving…' : isCorrecting(match) ? 'Save correction' : match.isFinal ? 'Crown champion' : 'Advance winner' }}
+        </button>
+      </div>
+    } @else if (canCorrect(match)) {
+      <div class="actions">
+        <button type="button" class="correct"
+          [attr.aria-label]="'Correct result of ' + match.slotA.player?.displayName + ' versus ' + match.slotB.player?.displayName"
+          (click)="startCorrection(match)">Correct</button>
+      </div>
     }
-
-    @if (!readOnly() && match.slotA.player && match.slotB.player) {
-    <div class="card-footer py-1 px-2 d-flex justify-content-end gap-1">
-      <ng-container *ngTemplateOutlet="matchActions; context: { match }" />
-    </div>
-    }
-  </div>
+  </article>
 </ng-template>
 
 <ng-template #slotRow let-match="match" let-slot="slot" let-side="side">
-  <div class="list-group-item slot-row d-flex flex-column gap-1"
-    [class.winner]="slot.isWinner || selectedSide(match) === side" [class.loser]="slot.isLoser"
-    [class.bye-slot]="slot.isBye">
-    <div class="d-flex align-items-center gap-2">
-      <div class="d-flex align-items-center gap-2 flex-grow-1 min-w-0">
-        <ng-container *ngTemplateOutlet="avatar; context: { player: slot.player, size: 30 }" />
-        @if (slot.player) {
-        <span class="badge text-bg-dark border seed-badge">{{ slot.player.seed }}</span>
+  <div class="fighter" [class.blue]="side === 'A'" [class.red]="side === 'B'" [class.winner]="leader(match) === side"
+    [class.loser]="slot.isLoser && !isCorrecting(match)">
+    @if (slot.player && !slot.isBye) {
+      <app-player-avatar [url]="slot.player.profilePicture" [name]="slot.player.displayName" />
+      <div class="who">
         @if (match.backendMatchId !== null) {
-        <app-player-beyblades class="text-truncate fw-medium slot-player-name"
-          [playerName]="slot.player.displayName" [tournamentId]="tournamentId()"
-          [matchId]="match.backendMatchId" [entryId]="slot.player.entryId"
-          [beyblades]="slot.beyblades" [readOnly]="readOnly()" />
+          <app-player-beyblades class="blader" [playerName]="slot.player.displayName" [tournamentId]="matches()[0].tournamentId"
+            [matchId]="match.backendMatchId" [entryId]="slot.player.entryId" [beyblades]="slot.beyblades" [readOnly]="readOnly()" />
         } @else {
-        <span class="text-truncate fw-medium slot-player-name">{{ slot.player.displayName }}</span>
+          <span class="blader">{{ slot.player.displayName }}</span>
         }
-        } @else if (slot.isBye) {
-        <span class="top-cut-muted fst-italic">BYE</span>
-        } @else {
-        <span class="top-cut-muted">TBD</span>
-        }
+        <span class="seed">Seed {{ slot.player.seed }}</span>
       </div>
-
-      <div class="score-wrap">
-        <ng-container *ngTemplateOutlet="scoreInput; context: { match, side: side === 'A' ? 'a' : 'b' }" />
-      </div>
-    </div>
-
-    @if (!readOnly() && !match.locked && match.slotA.player && match.slotB.player && slot.player && !slot.isBye) {
-    <div class="d-flex align-items-center justify-content-end">
-      <app-point-buttons [ariaLabel]="slot.player.displayName + ' finish points'" [stopPropagation]="true"
-        resetTitle="Reset score" (addPoints)="addFinishPoints(match, side, $event)"
-        (resetPoints)="resetDraftScores(match)" />
-    </div>
-    }
-  </div>
-</ng-template>
-
-<ng-template #playerCell let-slot="slot" let-match="match" let-side="side">
-  <div class="d-flex flex-column gap-1">
-    <div class="d-flex align-items-center gap-2">
-      <ng-container *ngTemplateOutlet="avatar; context: { player: slot.player, size: 28 }" />
-      @if (slot.player) {
-      <span class="badge text-bg-dark border seed-badge">{{ slot.player.seed }}</span>
-      <span [class.fw-bold]="slot.isWinner || selectedSide(match) === side"
-        [class.text-info]="slot.isWinner || selectedSide(match) === side">
-        @if (match.backendMatchId !== null) {
-        <app-player-beyblades [playerName]="slot.player.displayName" [tournamentId]="tournamentId()"
-          [matchId]="match.backendMatchId" [entryId]="slot.player.entryId" [beyblades]="slot.beyblades"
-          [readOnly]="readOnly()" />
-        } @else {
-        {{ slot.player.displayName }}
-        }
-      </span>
-      } @else if (slot.isBye) {
-      <span class="top-cut-muted fst-italic">BYE</span>
-      } @else {
-      <span class="top-cut-muted">TBD</span>
+      @if (isOpen(match)) {
+        <input type="number" inputmode="numeric" min="0" class="score-box" [attr.aria-label]="slot.player.displayName + ' score'"
+          [value]="side === 'A' ? draftFor(match).a.points : draftFor(match).b.points" [disabled]="isPending(match)"
+          (input)="typeScore(match, side, $any($event.target).value)" (focus)="$any($event.target).select()"
+          (keydown.enter)="confirm(match)" />
+        <app-point-buttons class="finishes" [compact]="true" [ariaLabel]="slot.player.displayName + ' finishes'"
+          [resetTitle]="'Reset ' + slot.player.displayName + ' score'" [disabled]="isPending(match)"
+          (addPoints)="addFinish(match, side, $event)" (resetPoints)="resetSide(match, side)" />
+      } @else if (slot.score !== null) {
+        <span class="score">{{ slot.score }}</span>
       }
-    </div>
-
-    @if (!readOnly() && !match.locked && match.slotA.player && match.slotB.player && slot.player && !slot.isBye) {
-    <app-point-buttons [ariaLabel]="slot.player.displayName + ' finish actions'" resetTitle="Reset score"
-      [disabled]="match.backendMatchId === null || isPending(match)" (addPoints)="addFinishPoints(match, side, $event)"
-      (resetPoints)="resetDraftScores(match)" />
-    }
-  </div>
-</ng-template>
-
-<ng-template #scoreInput let-match="match" let-side="side">
-  @if (readOnly()) {
-  <span>{{ side === 'a' ? (match.slotA.score ?? 0) : (match.slotB.score ?? 0) }}</span>
-  } @else {
-  <input type="number" min="0" step="1" class="form-control form-control-sm score-input"
-    [class.is-invalid]="!!errorByMatch()[match.id]"
-    [disabled]="match.locked || isPending(match) || match.backendMatchId === null || !match.slotA.player || !match.slotB.player || match.slotA.isBye || match.slotB.isBye"
-    [value]="side === 'a' ? draftFor(match).a : draftFor(match).b"
-    (input)="onScoreInput(match, side, $any($event.target).value)" (click)="$event.stopPropagation()"
-    [attr.aria-label]="side === 'a' ? 'Player 1 score' : 'Player 2 score'" />
-  }
-</ng-template>
-
-<ng-template #matchActions let-match="match">
-  @if (!readOnly() && !match.locked) {
-  @if (needsTieBreak(match)) {
-  <select class="form-select form-select-sm winner-select" aria-label="Winner for tied score"
-    [value]="selectedSideByMatch()[match.id] ?? ''"
-    (change)="onTieWinnerChange(match, $any($event.target).value)">
-    <option value="">Select winner for tie</option>
-    <option value="A">{{ match.slotA.player?.displayName }}</option>
-    <option value="B">{{ match.slotB.player?.displayName }}</option>
-  </select>
-  }
-  <button type="button" class="btn btn-sm btn-primary" [disabled]="!canConfirm(match) || isPending(match)" (click)="confirm(match)">
-    {{ isPending(match) ? 'Saving…' : 'Advance' }}
-  </button>
-  @if (match.slotA.player && match.slotB.player && match.backendMatchId === null) {
-  <small class="top-cut-muted">Waiting for the server to create this match.</small>
-  }
-  }
-</ng-template>
-
-<ng-template #avatar let-player="player" let-size="size">
-  <div class="avatar" [style.width.px]="size" [style.height.px]="size">
-    @if (player?.profilePicture) {
-    <img [src]="player.profilePicture" [alt]="player.displayName" (error)="imgError($event)" />
-    <span class="avatar-fallback d-none">{{ initials(player.displayName) }}</span>
     } @else {
-    <span class="avatar-fallback">{{ player ? initials(player.displayName) : '?' }}</span>
+      <span class="waiting">{{ slot.isBye ? 'Bye' : 'To be decided' }}</span>
     }
   </div>
 </ng-template>

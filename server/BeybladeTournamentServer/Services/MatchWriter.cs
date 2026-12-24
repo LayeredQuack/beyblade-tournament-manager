@@ -152,6 +152,28 @@ internal static class MatchWriter
         await voidCmd.ExecuteNonQueryAsync(cancellationToken);
     }
 
+    /// <summary>Takes back an automatic bye win when its generated match is removed.</summary>
+    public static async Task RevokeByeStatsAsync(
+        SqliteConnection connection,
+        SqliteTransaction tx,
+        long entryId,
+        CancellationToken cancellationToken)
+    {
+        await using var cmd = new SqliteCommand(
+            """
+        UPDATE tournament_entries
+        SET wins = wins - 1, byes = byes - 1
+        WHERE id = @entryId;
+        UPDATE player_lifetime_stats
+        SET wins = wins - 1, byes = byes - 1
+        WHERE player_id = (SELECT player_id FROM tournament_entries WHERE id = @entryId);
+        """,
+            connection,
+            tx);
+        cmd.Parameters.AddWithValue("@entryId", entryId);
+        await cmd.ExecuteNonQueryAsync(cancellationToken);
+    }
+
     public static async Task AwardByeStatsAsync(
         SqliteConnection connection,
         SqliteTransaction tx,

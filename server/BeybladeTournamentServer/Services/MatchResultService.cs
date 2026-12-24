@@ -166,22 +166,37 @@ public sealed class MatchResultService
             "This result cannot be corrected because the round winner rewards have already been queued for QuackStudio.");
       }
 
-      // Knockout matches are correction-safe only until a later bracket round has been
-      // generated. Once downstream matches exist, their participants and results depend
-      // on this winner; changing the source result would leave the bracket inconsistent.
-      if (wasCompleted && isKnockout && await HasDownstreamKnockoutMatchesAsync(
-              connection, tx, request.TournamentId, stage, roundNumber, cancellationToken))
+      var p1Won = request.Player1Points > request.Player2Points;
+      var winnerEntryId = p1Won ? player1EntryId : p2Id;
+      var winnerChanges = wasCompleted && oldWinnerEntryId != winnerEntryId;
+
+      // Fixing only the score never affects who advanced. Changing the winner does, so the
+      // rounds generated from it are rebuilt, which is safe only until one has been played.
+      if (winnerChanges && isKnockout)
       {
-        throw new InvalidOperationException(
-            "This knockout result cannot be corrected because a later bracket round has already been generated. " +
-            "A downstream-bracket reset workflow is required before changing this result.");
+        if (await HasDroppedParticipantAsync(
+                connection, tx, request.TournamentId, player1EntryId, p2Id, cancellationToken))
+        {
+          throw new InvalidOperationException(
+              "This knockout winner cannot be changed because one of its participants has since dropped from the tournament.");
+        }
+
+        if (string.Equals(stage, MatchStageValues.TopCut, StringComparison.OrdinalIgnoreCase) &&
+            !await _roundProgression.TryRewindKnockoutAsync(
+                connection, tx, request.TournamentId, roundNumber, cancellationToken))
+        {
+          throw new InvalidOperationException(
+              "This knockout winner cannot be changed because a match in a later round has already been played.");
+        }
       }
 
-      if (wasCompleted && isKnockout && await HasDroppedParticipantAsync(
-              connection, tx, request.TournamentId, player1EntryId, p2Id, cancellationToken))
+      // Correcting a Swiss score can change who made the top cut. Re-seed it if nobody has
+      // played a top-cut match yet; afterwards only the statistics are corrected.
+      if (wasCompleted && !isKnockout && await IsTournamentPastSwissAsync(
+              connection, tx, request.TournamentId, cancellationToken))
       {
-        throw new InvalidOperationException(
-            "This knockout result cannot be corrected because one of its participants has since dropped from the tournament.");
+        await _roundProgression.TryRewindKnockoutAsync(
+            connection, tx, request.TournamentId, roundNumber: 0, cancellationToken);
       }
 
       long p1PlayerId;
@@ -219,8 +234,6 @@ public sealed class MatchResultService
         p2PlayerId = foundP2.Value;
       }
 
-      var p1Won = request.Player1Points > request.Player2Points;
-      var winnerEntryId = p1Won ? player1EntryId : p2Id;
       var completedAt = DateTimeOffset.UtcNow.ToString("o");
 
       await using (var updateMatchCmd = new SqliteCommand(
@@ -427,36 +440,23 @@ public sealed class MatchResultService
     return Convert.ToInt32(await command.ExecuteScalarAsync(cancellationToken)) != 0;
   }
 
-  private static async Task<bool> HasDownstreamKnockoutMatchesAsync(
+  private static async Task<bool> IsTournamentPastSwissAsync(
       SqliteConnection connection,
       SqliteTransaction tx,
       long tournamentId,
-      string stage,
-      int roundNumber,
       CancellationToken cancellationToken)
   {
-    // A third-place match is a sibling of the final, not a downstream round. For a
-    // TopCut match, only later TopCut rounds depend on its winner.
-    if (!string.Equals(stage, MatchStageValues.TopCut, StringComparison.OrdinalIgnoreCase))
-    {
-      return false;
-    }
-
     await using var command = new SqliteCommand(
         """
         SELECT EXISTS (
-            SELECT 1
-            FROM matches
-            WHERE tournament_id = @tournamentId
-              AND stage = @topCutStage
-              AND round_number > @roundNumber
+            SELECT 1 FROM matches
+            WHERE tournament_id = @tournamentId AND stage <> @swiss
         );
         """,
         connection,
         tx);
     command.Parameters.AddWithValue("@tournamentId", tournamentId);
-    command.Parameters.AddWithValue("@topCutStage", MatchStageValues.TopCut);
-    command.Parameters.AddWithValue("@roundNumber", roundNumber);
+    command.Parameters.AddWithValue("@swiss", MatchStageValues.Swiss);
     return Convert.ToInt32(await command.ExecuteScalarAsync(cancellationToken)) != 0;
   }
 

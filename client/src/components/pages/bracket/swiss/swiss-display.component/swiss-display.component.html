@@ -1,59 +1,22 @@
 @if (roundGroups().length === 0) {
-  <div class="card bg-dark text-light border-secondary">
-    <div class="card-body text-secondary">
-      No Swiss round matches generated yet.
+  <p class="empty">Round 1 pairings will appear here.</p>
+}
+@for (group of roundGroups(); track group.roundNumber) {
+  <section class="round" [attr.aria-label]="'Swiss round ' + group.roundNumber">
+    <header>
+      <h3>Round {{ group.roundNumber }}</h3>
+      <span class="kanji" lang="ja" aria-hidden="true">第{{ group.roundNumber }}回戦</span>
+      <span class="tally">
+        @if (group.isComplete) { Complete }
+        @else if (group.matches.length > 0) { {{ group.finished }} of {{ group.matches.length }} finished }
+        @else { Waiting for pairings }
+      </span>
+    </header>
+    <div class="battles">
+      @for (match of group.matches; track match.id) {
+        <app-swiss-row [match]="match" [readOnly]="readOnly()" (saveMatch)="saveMatch.emit($event)"
+          (cancelEdit)="cancelEdit.emit($event)" />
+      }
     </div>
-  </div>
-} @else {
-  @for (group of roundGroups(); track group.roundNumber) {
-    <section class="card bg-dark text-light border-secondary mb-4">
-      <div class="card-header border-secondary d-flex align-items-center justify-content-between">
-        <span class="fw-bold">ROUND {{ group.roundNumber }}</span>
-        @if (group.isComplete) {
-          <span class="badge text-bg-success">Round Complete</span>
-        } @else if (group.matches.length > 0) {
-          <span class="badge text-bg-info text-dark">In Progress</span>
-        } @else {
-          <span class="badge text-bg-secondary">Awaiting Pairings</span>
-        }
-      </div>
-
-      <div class="card-body p-0">
-        <div class="table-responsive">
-          <table class="table table-dark table-striped table-hover table-bordered align-middle mb-0">
-            <thead>
-              <tr>
-                <th scope="col">BLADER 1</th>
-                <th scope="col">BLADER 2</th>
-                <th scope="col">SCORE</th>
-                <th scope="col">WINNER</th>
-                @if (!readOnly()) {
-                  <th scope="col" class="text-end" style="width: 8.5rem;">EDIT</th>
-                  }
-              </tr>
-            </thead>
-            <tbody>
-              @if (group.matches.length === 0) {
-                <tr>
-                  <td [attr.colspan]="readOnly() ? 4 : 5" class="text-center text-secondary py-3">
-                    Round {{ group.roundNumber }} pairings will appear once generated.
-                  </td>
-                </tr>
-              } @else {
-                @for (match of group.matches; track match.id) {
-                  <tr
-                    app-swiss-row
-                    [match]="match"
-                    [readOnly]="readOnly()"
-                    (saveMatch)="saveMatch.emit($event)"
-                    (cancelEdit)="cancelEdit.emit($event)"
-                  ></tr>
-                }
-              }
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </section>
-  }
+  </section>
 }

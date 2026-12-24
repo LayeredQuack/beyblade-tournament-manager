@@ -81,6 +81,8 @@ export interface UpdateMatchBeybladesInput {
   beyblades: string;
 }
 
+const REPLY_TIMEOUT_MS = 8000;
+
 @Injectable({
   providedIn: 'root',
 })
@@ -100,6 +102,8 @@ export class TournamentService {
   readonly selectedHistoricalTournamentId = signal<number | null>(null);
   readonly connectionStatus = signal<ConnectionStatus>('disconnected');
 
+  private replyTimer: ReturnType<typeof setTimeout> | null = null;
+
   readonly tournamentCreated$ = this.createdSubject.asObservable();
   readonly errors$ = this.errorSubject.asObservable();
 
@@ -108,6 +112,10 @@ export class TournamentService {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((status) => {
         this.connectionStatus.set(status);
+        if (status !== 'connected' && this.replyTimer) {
+          this.clearReplyTimer();
+          this.errorSubject.next('Connection lost while saving. Check the result once the app reconnects.');
+        }
         if (status === 'connected') {
           this.requestActiveTournaments();
           const selectedId = this.selectedTournamentId();
@@ -124,6 +132,8 @@ export class TournamentService {
     this.ws.messages$
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((raw) => this.handleSocketMessage(raw));
+
+    this.destroyRef.onDestroy(() => this.clearReplyTimer());
   }
 
   connect(): void {
@@ -255,8 +265,7 @@ export class TournamentService {
       includeThirdPlaceMatch: Boolean(input.includeThirdPlaceMatch),
     };
 
-    this.sendEnvelope(SocketMessageTypes.startTournament, payload);
-    return payload;
+    return this.sendCommand(SocketMessageTypes.startTournament, payload) ? payload : null;
   }
 
   updateTournament(input: UpdateTournamentInput): boolean {
@@ -279,8 +288,7 @@ export class TournamentService {
       includeThirdPlaceMatch: Boolean(input.includeThirdPlaceMatch),
     };
 
-    this.sendEnvelope(SocketMessageTypes.updateTournament, payload);
-    return true;
+    return this.sendCommand(SocketMessageTypes.updateTournament, payload);
   }
 
   dropTournamentPlayer(tournamentId: number, entryId: number): boolean {
@@ -293,8 +301,7 @@ export class TournamentService {
       tournamentId,
       entryId,
     };
-    this.sendEnvelope(SocketMessageTypes.dropTournamentPlayer, payload);
-    return true;
+    return this.sendCommand(SocketMessageTypes.dropTournamentPlayer, payload);
   }
 
   swapTournamentPlayer(input: SwapTournamentPlayerInput): boolean {
@@ -318,11 +325,10 @@ export class TournamentService {
       username: cleanUsername,
       displayName: displayCheck.value,
     };
-    this.sendEnvelope(SocketMessageTypes.swapTournamentPlayer, payload);
-    return true;
+    return this.sendCommand(SocketMessageTypes.swapTournamentPlayer, payload);
   }
 
-  saveMatchResult(result: SaveMatchResultInput): void {
+  saveMatchResult(result: SaveMatchResultInput): boolean {
     const payload: RecordMatchResultRequestPayload = {
       tournamentId: result.tournamentId,
       matchId: result.matchId,
@@ -336,7 +342,7 @@ export class TournamentService {
       player2OnePointFinishes: Math.max(0, Number(result.player2OnePointFinishes ?? 0)),
     };
 
-    this.sendEnvelope(SocketMessageTypes.recordMatchResult, payload);
+    return this.sendCommand(SocketMessageTypes.recordMatchResult, payload);
   }
 
   updateMatchBeyblades(input: UpdateMatchBeybladesInput): boolean {
@@ -357,17 +363,42 @@ export class TournamentService {
       entryId: input.entryId,
       beyblades,
     };
-    this.sendEnvelope(SocketMessageTypes.updateMatchBeyblades, payload);
+    return this.sendCommand(SocketMessageTypes.updateMatchBeyblades, payload);
+  }
+
+  /**
+   * Sends a change that must not be lost silently: the operator gets an error if we are
+   * offline, or if the server does not answer in time.
+   */
+  private sendCommand<TPayload>(type: string, payload: TPayload): boolean {
+    if (!this.sendEnvelope(type, payload)) {
+      this.errorSubject.next('Not connected to the tournament server, so nothing was saved. Try again once reconnected.');
+      return false;
+    }
+
+    this.clearReplyTimer();
+    this.replyTimer = setTimeout(() => {
+      this.replyTimer = null;
+      this.errorSubject.next('The server did not answer. Reconnecting — check the result before saving again.');
+      this.ws.restart();
+    }, REPLY_TIMEOUT_MS);
     return true;
   }
 
-  private sendEnvelope<TPayload>(type: string, payload: TPayload): void {
+  private clearReplyTimer(): void {
+    if (this.replyTimer) {
+      clearTimeout(this.replyTimer);
+      this.replyTimer = null;
+    }
+  }
+
+  private sendEnvelope<TPayload>(type: string, payload: TPayload): boolean {
     const envelope: SocketEnvelope<TPayload> = {
       type,
       requestId: null,
       payload,
     };
-    this.ws.sendJson(envelope);
+    return this.ws.sendJson(envelope);
   }
 
   /** Applies complete snapshots consistently regardless of socket event type. */
@@ -385,6 +416,15 @@ export class TournamentService {
       }
       return [tournament, ...list.filter((item) => item.id !== tournament.id)];
     });
+
+    // A spectator screen showing nothing, or a finished event, follows the event as soon as it starts.
+    const watchingFinished = this.currentTournament()?.tournament.status === TournamentStatusValues.completed;
+    if (
+      (this.selectedTournamentId() === null || watchingFinished) &&
+      tournament.status !== TournamentStatusValues.completed
+    ) {
+      this.selectedTournamentId.set(tournament.id);
+    }
 
     if (this.selectedTournamentId() === tournament.id) {
       this.currentTournament.set(snapshot);
@@ -427,6 +467,15 @@ export class TournamentService {
 
           this.activeTournaments.set(summaries);
 
+          // Keep the finished event and its champion on screen until someone picks another.
+          const current = this.currentTournament()?.tournament;
+          if (
+            current?.status === TournamentStatusValues.completed &&
+            current.id === this.selectedTournamentId()
+          ) {
+            return;
+          }
+
           if (summaries.length > 0) {
             const currentSelected = this.selectedTournamentId();
             const targetId = summaries.some((t) => t.id === currentSelected)
@@ -445,6 +494,7 @@ export class TournamentService {
         }
 
         case SocketMessageTypes.tournamentCreated: {
+          this.clearReplyTimer();
           const created = envelope.payload as CreatedTournamentResult | undefined;
           if (!created || !Number.isFinite(created.tournamentId) || created.tournamentId <= 0) {
             return;
@@ -481,6 +531,7 @@ export class TournamentService {
         }
 
         case SocketMessageTypes.tournamentState: {
+          this.clearReplyTimer();
           const payload = envelope.payload as TournamentStateResponsePayload | undefined;
           const snapshot = payload?.tournament;
           if (snapshot?.tournament?.id) {
@@ -499,6 +550,7 @@ export class TournamentService {
         }
 
         case SocketMessageTypes.error: {
+          this.clearReplyTimer();
           const err = envelope.payload as SocketErrorResponsePayload | undefined;
           this.errorSubject.next(err?.message || 'Server reported a tournament error.');
           return;

@@ -266,7 +266,8 @@ public sealed class TournamentQueryService
                 te.one_point_finishes,
                 tre.external_username,
                 tre.platform,
-                tre.combo
+                tre.combo,
+                p.profile_picture_url
             FROM tournament_entries te
             JOIN players p ON te.player_id = p.id
             LEFT JOIN tournament_rest_entrants tre ON tre.tournament_entry_id = te.id
@@ -309,7 +310,7 @@ public sealed class TournamentQueryService
             PlayerId: playerId,
             Username: username,
             DisplayName: displayName,
-            ProfilePictureUrl: null,
+            ProfilePictureUrl: reader2.IsDBNull(18) ? null : reader2.GetString(18),
             Seed: seed,
             IsEliminated: isEliminated,
             IsDropped: isDropped,

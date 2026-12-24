@@ -2,102 +2,122 @@
 
 :host {
   display: block;
-  position: relative;
-  isolation: isolate;
   min-height: 100vh;
-  background-color: @arena-bg;
-  color: @arena-text;
 }
 
-.arena-background-art {
-  position: fixed;
-  z-index: 0;
-  inset: 0;
-  overflow: hidden;
-  pointer-events: none;
-
-  img {
-    position: absolute;
-    right: -4vw;
-    bottom: -5vh;
-    width: clamp(360px, 54vw, 820px);
-    max-height: 100vh;
-    object-fit: contain;
-    opacity: var(--arena-silhouette-opacity);
-    filter: grayscale(1);
-    transform: rotate(-8deg);
-  }
-}
-
+/* The header is the same broadcast bar in both themes. */
 .arena-header {
   position: sticky;
   top: 0;
-  // Keep the header and its dropdown above routed page content.
   z-index: 1000;
-  overflow: visible;
-  background: linear-gradient(180deg, color-mix(in srgb, @arena-surface 96%, transparent) 0%, color-mix(in srgb, @arena-bg 96%, transparent) 100%);
-  border-bottom: 1px solid @arena-border;
-  backdrop-filter: blur(8px);
+  color: #fff;
+  background: #0c1040;
+  border-bottom: 5px solid #ffc72e;
+}
 
-  > .container-fluid {
-    position: relative;
-    z-index: 1;
+.bar {
+  display: flex;
+  align-items: stretch;
+  gap: 0 1.5rem;
+  max-width: 110rem;
+  margin: 0 auto;
+  padding: 0 clamp(0.75rem, 2vw, 2rem);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 0.5rem 0;
+  color: #fff;
+  font-family: var(--arena-display);
+  font-size: 1.2rem;
+  line-height: 1.05;
+  text-decoration: none;
+
+  span { max-width: 12rem; }
+}
+
+nav {
+  display: flex;
+  overflow-x: auto;
+}
+
+.tab {
+  display: grid;
+  place-items: center;
+  padding: 0.6rem 1.4rem;
+  color: #c9d2ff;
+  font-size: 1.25rem;
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+
+  &:hover { color: #fff; background: rgba(255, 255, 255, 0.09); }
+
+  &.active {
+    color: #14163a;
+    background: #ffc72e;
+    clip-path: polygon(0.7rem 0, 100% 0, calc(100% - 0.7rem) 100%, 0 100%);
   }
+}
 
-  .arena-header-art {
-    position: absolute;
-    z-index: 0;
-    top: -2.7rem;
-    right: clamp(9rem, 23vw, 22rem);
-    width: 145px;
-    height: 145px;
-    object-fit: contain;
-    opacity: var(--arena-header-silhouette-opacity);
-    filter: grayscale(1);
-    pointer-events: none;
-  }
+.brand:focus-visible, .tab:focus-visible { outline: 3px solid #7fd0ff; outline-offset: -4px; }
 
-  .arena-brand-badge {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 34px;
-    height: 34px;
-    border-radius: 8px;
-    background: color-mix(in srgb, @arena-accent 14%, transparent);
-    border: 1px solid color-mix(in srgb, @arena-accent 40%, transparent);
-    color: @arena-accent;
-    font-weight: 800;
-    letter-spacing: -0.03em;
-  }
+.controls {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-left: auto;
+}
 
-  .arena-nav.nav-tabs {
-    border-bottom: 1px solid @arena-border;
-    gap: 0.25rem;
+.live {
+  padding: 0 0.7rem;
+  color: #fff;
+  background: #5b628f;
+  font-weight: 800;
 
-    .nav-link {
-      color: @arena-muted;
-      border: 1px solid transparent;
-      border-top-left-radius: 0.5rem;
-      border-top-right-radius: 0.5rem;
-      padding: 0.6rem 1rem;
-      font-weight: 500;
-      transition: color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
+  &.on { background: #d4213d; }
+}
 
-      &:hover {
-        color: @arena-text;
-        background-color: color-mix(in srgb, @arena-text 4%, transparent);
-        border-color: transparent;
-      }
+.sound-toggle {
+  color: #fff;
+  border: 0;
+  font-weight: 700;
+  white-space: nowrap;
 
-      &.active {
-        color: @arena-text-bright;
-        background-color: @arena-surface;
-        border-color: @arena-border @arena-border @arena-surface;
-        border-top: 2px solid @arena-accent;
-      }
-    }
-  }
+  &:hover, &:active { color: #ffc72e; }
+  &:focus-visible { outline: 3px solid #7fd0ff; }
+}
+
+.offline {
+  position: sticky;
+  top: 5.05rem;
+  z-index: 990;
+  padding: 0.6rem 1rem;
+  color: #fff;
+  background: #b3172a;
+  font-size: 1.2rem;
+  font-weight: 700;
+  text-align: center;
+}
+
+main {
+  max-width: 110rem;
+  margin: 0 auto;
+  padding: 1.75rem clamp(0.75rem, 2vw, 2rem) 4rem;
+}
+
+@media (max-width: 991.98px) {
+  .bar { flex-wrap: wrap; }
+  nav { order: 3; width: 100%; }
+  .tab { flex: 1; padding: 0.4rem 0.8rem; font-size: 1.1rem; }
+  .brand { font-size: 1rem; }
+  .offline { top: 6.6rem; }
+}
+
+@media (max-width: 479.98px) {
+  .brand span { display: none; }
 }
 
 .settings-menu {
@@ -114,13 +134,13 @@
   font-size: 1.2rem;
   line-height: 1;
   padding: 0;
-  color: @arena-muted;
+  color: #fff;
   border: 0;
   box-shadow: none !important;
   background: transparent;
 
   &:hover, &:focus, &:active {
-    color: @arena-text-bright;
+    color: #ffc72e;
     background: transparent;
     border: 0;
     box-shadow: none;
@@ -167,9 +187,8 @@
 
 .theme-label {
   color: @arena-text;
-  font-size: 0.78rem;
+  font-size: 1rem;
   font-weight: 800;
-  letter-spacing: 0.06em;
 }
 
 .theme-button-group {
@@ -177,33 +196,16 @@
 
   .btn {
     min-width: 4.6rem;
-    font-size: 0.72rem;
+    font-size: 1rem;
     font-weight: 800;
-    letter-spacing: 0.06em;
 
     &.active {
-      color: #061b25;
-      background-color: @arena-accent;
-      border-color: @arena-accent;
+      color: #14163a;
+      background-color: #ffc72e;
+      border-color: #ffc72e;
     }
   }
 }
-
-main {
-  position: relative;
-  z-index: 1;
-}
-
-@media (max-width: 575.98px) {
-  .arena-header .arena-header-art {
-    right: 5.5rem;
-    width: 100px;
-    height: 100px;
-  }
-
-  .theme-row { gap: 0.55rem; }
-}
-
 
 .settings-modal-backdrop {
   position: fixed;
@@ -223,7 +225,7 @@ main {
   color: @arena-text;
   background: @arena-surface;
   border: 1px solid @arena-border;
-  border-radius: 0.9rem;
+  border-radius: 0.2rem;
   box-shadow: 0 1.5rem 4rem fade(#000, 38%);
 }
 
@@ -240,13 +242,12 @@ main {
     color: @arena-text-bright;
     font-size: 1rem;
     font-weight: 850;
-    letter-spacing: 0.08em;
   }
 
   p {
     margin: 0.35rem 0 0;
     color: @arena-muted;
-    font-size: 0.82rem;
+    font-size: 1rem;
   }
 }
 
@@ -269,9 +270,8 @@ main {
   display: block;
   margin-bottom: 0.55rem;
   color: @arena-text;
-  font-size: 0.76rem;
+  font-size: 1rem;
   font-weight: 850;
-  letter-spacing: 0.08em;
 }
 
 .rest-target-input-row {
@@ -289,7 +289,7 @@ main {
     color: @arena-text;
     background: @arena-input-bg;
     border: 1px solid @arena-input-border;
-    border-radius: 0.45rem;
+    border-radius: 0.2rem;
     outline: none;
 
     &:focus {
@@ -303,17 +303,16 @@ main {
 .settings-sync-status {
   margin: 0.65rem 0 0;
   color: @arena-muted;
-  font-size: 0.76rem;
+  font-size: 1rem;
 }
 
 .settings-sync-status {
-  font-size: 0.68rem;
+  font-size: 1rem;
   font-weight: 800;
-  letter-spacing: 0.06em;
 }
 
 .sync-ok { color: #31b779; }
-.settings-error { margin: 0.6rem 0 0; color: #e16d78; font-size: 0.82rem; }
+.settings-error { margin: 0.6rem 0 0; color: #e16d78; font-size: 1rem; }
 
 .settings-modal-actions {
   display: flex;
@@ -324,10 +323,9 @@ main {
 
   button {
     padding: 0.58rem 0.95rem;
-    border-radius: 0.45rem;
-    font-size: 0.72rem;
+    border-radius: 0.2rem;
+    font-size: 1rem;
     font-weight: 850;
-    letter-spacing: 0.06em;
   }
 }
 
@@ -339,8 +337,8 @@ main {
 }
 
 .modal-save {
-  color: #071821;
-  background: @arena-accent;
-  border: 1px solid @arena-accent;
+  color: #14163a;
+  background: #ffc72e;
+  border: 1px solid #ffc72e;
   &:hover { filter: brightness(1.08); }
 }

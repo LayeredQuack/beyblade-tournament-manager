@@ -12,7 +12,8 @@
     "server:build": "dotnet build server/BeybladeTournamentServer/BeybladeTournamentServer.csproj",
     "server:run": "dotnet run --project server/BeybladeTournamentServer/BeybladeTournamentServer.csproj --no-launch-profile",
     "build": "npm run server:build && npm run client:build",
-    "start": "npm run server:build && npm run client:build && dotnet run --no-build --project server/BeybladeTournamentServer/BeybladeTournamentServer.csproj --no-launch-profile",
+    "start": "npm run server:build && npm run client:build && dotnet run --project server/BeybladeTournamentServer/BeybladeTournamentServer.csproj --no-launch-profile",
+    "rehearse": "node scripts/rehearse-tournament.mjs",
     "contracts:pack": "dotnet pack server/BeybladeStream.Contracts/BeybladeStream.Contracts.csproj -c Release -o ./artifacts/packages"
   }
 }

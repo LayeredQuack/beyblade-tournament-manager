@@ -12,7 +12,7 @@ function standing(entryId: number, wins: number, seed: number, overrides: Partia
       profilePictureUrl: null,
       seed,
       isEliminated: false,
-      isDropped: false,
+      isDropped: false, externalUsername: null, platform: null, combo: null,
     },
     wins,
     losses: 0,

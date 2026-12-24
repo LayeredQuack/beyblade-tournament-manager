@@ -1,5 +1,5 @@
 import { TournamentMatch, TournamentStanding } from '../../../../generated/socket-message';
-import { BracketPlayer } from './bracket.util';
+import { BracketPlayer, nextPowerOfTwo, seedPlacement } from './bracket.util';
 
 export function toBracketPlayerFromStanding(
   entry: TournamentStanding,
@@ -74,18 +74,24 @@ export function extractPlayers(
     }
   }
 
+  // Seeds are fixed by the opening bracket. Live standings re-rank as players are knocked
+  // out, so numbering by them would relabel everyone's seed mid-bracket.
+  const opening = bracketMatches.filter(
+    (match) => match.stage.toLowerCase() === 'topcut' && match.roundNumber === 1,
+  );
+  if (opening.length > 0) {
+    const placement = seedPlacement(nextPowerOfTwo(Math.max(...opening.map((match) => match.bracketSlot)) * 2));
+    const seeds = new Map<number, number>();
+    for (const match of opening) {
+      seeds.set(match.player1.entryId, placement[(match.bracketSlot - 1) * 2]);
+      if (match.player2) seeds.set(match.player2.entryId, placement[(match.bracketSlot - 1) * 2 + 1]);
+    }
+    return Array.from(seen.values())
+      .map((player) => ({ ...player, seed: seeds.get(player.entryId) ?? player.seed }))
+      .sort((a, b) => a.seed - b.seed);
+  }
+
   return Array.from(seen.values())
     .sort((a, b) => a.rank - b.rank || a.displayName.localeCompare(b.displayName))
     .map((p, idx) => ({ ...p, seed: idx + 1 }));
-}
-
-export function initials(name: string): string {
-  const parts = (name ?? '').trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) {
-    return '?';
-  }
-  if (parts.length === 1) {
-    return parts[0].slice(0, 2).toUpperCase();
-  }
-  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 }

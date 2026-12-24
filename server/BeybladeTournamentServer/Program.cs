@@ -58,7 +58,12 @@ foreach (var restTournament in await startupQueryService.GetRestLinkedTournament
 
 // ========== Middleware ==========
 app.UseCors("AllowAngularClient");
-app.UseWebSockets();
+app.UseWebSockets(new WebSocketOptions
+{
+    // Notice laptops and phones that vanished without closing their socket.
+    KeepAliveInterval = TimeSpan.FromSeconds(15),
+    KeepAliveTimeout = TimeSpan.FromSeconds(20)
+});
 
 // Profile pictures are uploaded over HTTP (multipart), not /ws.
 var uploadsRoot = Path.Combine(app.Environment.ContentRootPath, "uploads");
@@ -199,6 +204,12 @@ app.MapPost("/CreateTournament", async (
 });
 
 // ========== WebSocket endpoint ==========
+// Requests are handled one at a time across all connections, including their
+// broadcast. Otherwise two operators saving together could have an older
+// snapshot delivered after a newer one, leaving screens on stale pairings.
+var requestGate = new SemaphoreSlim(1, 1);
+const int MaxMessageBytes = 1024 * 1024;
+
 app.Map("/ws", async context =>
 {
     if (!context.WebSockets.IsWebSocketRequest)
@@ -233,7 +244,8 @@ app.Map("/ws", async context =>
         versionOptions);
     await connections.SendAsync(connectionId, restTargetMessage, context.RequestAborted);
 
-    var buffer = new byte[1024 * 4];
+    var buffer = new byte[1024 * 16];
+    using var incoming = new MemoryStream();
 
     try
     {
@@ -250,29 +262,54 @@ app.Map("/ws", async context =>
             break;
         }
 
-        if (result.MessageType == WebSocketMessageType.Text)
+        // One message can span several frames; collect all of them before parsing.
+        incoming.Write(buffer, 0, result.Count);
+        if (incoming.Length > MaxMessageBytes)
         {
-            string message = Encoding.UTF8.GetString(buffer, 0, result.Count);
-            app.Logger.LogInformation("Received from Angular: {Message}", message);
-
-            string response = await HandleTextMessageAsync(
-                message,
-                storeService,
-                playerDirectory,
-                connections,
-                restTargetSettings,
-                restOutbox,
-                connectionId,
-                app.Logger,
-                app.Lifetime.ApplicationStopping,
-                context.RequestAborted);
-
-            await connections.SendAsync(connectionId, response, context.RequestAborted);
+            await webSocket.CloseAsync(
+                WebSocketCloseStatus.MessageTooBig, "Message too large", CancellationToken.None);
+            break;
         }
 
-        if (result.MessageType == WebSocketMessageType.Binary)
+        if (!result.EndOfMessage)
         {
-            app.Logger.LogInformation("Received binary message of length: {Length}", result.Count);
+            continue;
+        }
+
+        if (result.MessageType == WebSocketMessageType.Text)
+        {
+            string message = Encoding.UTF8.GetString(incoming.GetBuffer(), 0, (int)incoming.Length);
+            incoming.SetLength(0);
+            app.Logger.LogInformation("Received from Angular: {Message}", message);
+
+            await requestGate.WaitAsync(context.RequestAborted);
+            try
+            {
+                // Once received, a request runs to completion even if this browser
+                // disconnects, so the result is saved and every other screen hears about it.
+                string response = await HandleTextMessageAsync(
+                    message,
+                    storeService,
+                    playerDirectory,
+                    connections,
+                    restTargetSettings,
+                    restOutbox,
+                    connectionId,
+                    app.Logger,
+                    app.Lifetime.ApplicationStopping,
+                    app.Lifetime.ApplicationStopping);
+
+                await connections.SendAsync(connectionId, response, context.RequestAborted);
+            }
+            finally
+            {
+                requestGate.Release();
+            }
+        }
+        else
+        {
+            app.Logger.LogInformation("Ignored binary message of length: {Length}", incoming.Length);
+            incoming.SetLength(0);
         }
       }
     }

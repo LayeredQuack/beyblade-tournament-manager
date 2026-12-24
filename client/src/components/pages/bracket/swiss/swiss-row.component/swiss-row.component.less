@@ -1,0 +1,140 @@
+:host { display: block; }
+
+.battle {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  background: var(--arena-surface);
+  border: var(--arena-card-border);
+  box-shadow: var(--arena-card-shadow);
+  overflow: hidden;
+}
+
+.corner {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0.35rem 0.75rem;
+  min-height: 4.5rem;
+  padding: 0.6rem 1.6rem 0.6rem 0.9rem;
+  color: var(--corner-text);
+  background: var(--corner-bg);
+  transition: background-color 160ms ease;
+}
+
+.blue {
+  --corner-bg: var(--arena-blue-soft);
+  --corner-solid: var(--arena-blue);
+  --corner-text: var(--arena-text-bright);
+  clip-path: polygon(0 0, 100% 0, calc(100% - 1rem) 100%, 0 100%);
+}
+
+.red {
+  --corner-bg: var(--arena-red-soft);
+  --corner-solid: var(--arena-red);
+  --corner-text: var(--arena-text-bright);
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding: 0.6rem 0.9rem 0.6rem 1.6rem;
+  text-align: right;
+  clip-path: polygon(1rem 0, 100% 0, 100% 100%, 0 100%);
+
+  app-player-avatar { order: 2; }
+  .finishes { justify-self: end; }
+}
+
+.winner {
+  color: #fff;
+  background: var(--corner-solid);
+}
+
+/* Faded colour, not opacity, so the name stays readable. */
+.loser {
+  color: var(--arena-muted);
+  background: var(--arena-surface-2);
+}
+
+.who { min-width: 0; }
+
+.blader {
+  display: block;
+  font-size: 1.35rem;
+  font-weight: 800;
+  line-height: 1.1;
+  overflow-wrap: anywhere;
+}
+
+.won { font-size: 1rem; font-weight: 700; }
+.finishes { grid-column: 1 / -1; order: 3; }
+.no-opponent { grid-column: 1 / -1; color: var(--arena-muted); }
+
+.centre {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 0.3rem;
+  min-width: 7.5rem;
+  padding: 0.4rem 0.25rem;
+}
+
+.versus,
+.score {
+  color: var(--arena-text-bright);
+  font-family: var(--arena-display);
+  font-size: 1.7rem;
+  line-height: 1.1;
+}
+
+.score { font-size: 2rem; font-variant-numeric: tabular-nums; }
+.score i { margin: 0 0.35rem; color: var(--arena-muted); font-style: normal; }
+
+.correct {
+  padding: 0.1rem 0.6rem;
+  color: var(--arena-muted);
+  background: transparent;
+  border: 0;
+  font-size: 1rem;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+
+  &:hover { color: var(--arena-text-bright); }
+  &:focus-visible { outline: 3px solid var(--arena-focus); }
+}
+
+.entry { display: flex; align-items: center; gap: 0.5rem; }
+
+.score-box {
+  width: 4rem;
+  height: 3.4rem;
+  color: var(--arena-text-bright);
+  background: var(--arena-input-bg);
+  border: 2px solid var(--arena-input-border);
+  font-family: var(--arena-display);
+  font-size: 1.7rem;
+  text-align: center;
+  appearance: textfield;
+
+  &::-webkit-inner-spin-button, &::-webkit-outer-spin-button { appearance: none; margin: 0; }
+  &:focus-visible { border-color: var(--arena-accent); outline: 3px solid var(--arena-focus); }
+}
+
+.actions { display: flex; gap: 0.4rem; white-space: nowrap; }
+
+.editing { outline: 3px solid var(--arena-accent-warm); }
+
+.problem {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 0.5rem 1rem;
+  color: #fff;
+  background: #b3172a;
+  font-weight: 700;
+  text-align: center;
+}
+
+@media (max-width: 699.98px) {
+  .battle.editing { grid-template-columns: 1fr; }
+  .editing .corner { clip-path: none; padding: 0.6rem 0.9rem; }
+  .centre { min-width: 5.5rem; }
+  .corner { padding-inline: 0.6rem; }
+  .corner:not(.editing *) app-player-avatar { display: none; }
+  .blader { font-size: 1.15rem; }
+}

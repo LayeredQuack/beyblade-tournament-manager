@@ -220,6 +220,13 @@ public sealed class RoundProgressionService
       return AdvanceResult.NotReady;
     }
 
+    // With fewer than two players left there is nobody to pair, so the event is over.
+    if (await CountActiveEntriesAsync(connection, tx, tournamentId, cancellationToken) < 2)
+    {
+      await CompleteTournamentAsync(connection, tx, tournamentId, cancellationToken);
+      return AdvanceResult.CompletedTournament;
+    }
+
     if (swissRoundsTotal > 0 && currentRound < swissRoundsTotal)
     {
       var nextRoundNumber = currentRound + 1;
@@ -440,7 +447,17 @@ public sealed class RoundProgressionService
         currentRound,
         cancellationToken);
 
-    if (completed.Count == 1)
+    if (completed.Count == 0)
+    {
+      await CompleteTournamentAsync(connection, tx, tournamentId, cancellationToken);
+      _logger.LogWarning("Completed tournament {TournamentId}: no players remain in the bracket.", tournamentId);
+      return AdvanceResult.CompletedTournament;
+    }
+
+    // The final is the last round of the original bracket, not simply a round with one
+    // match: dropped players can leave a semifinal round with a single survivor.
+    var totalRounds = await GetKnockoutRoundCountAsync(connection, tx, tournamentId, cancellationToken);
+    if (currentRound >= totalRounds)
     {
       return await FinishOrWaitForThirdPlaceAsync(
           connection,
@@ -449,17 +466,6 @@ public sealed class RoundProgressionService
           currentRound,
           includeThirdPlace,
           cancellationToken);
-    }
-
-    if (completed.Count < 2 || completed.Count % 2 != 0)
-    {
-      if (throwIfNotReady)
-      {
-        throw new InvalidOperationException(
-            "Completed knockout winners must pair evenly into the next round.");
-      }
-
-      return AdvanceResult.NotReady;
     }
 
     var nextRoundNumber = currentRound + 1;
@@ -499,7 +505,7 @@ public sealed class RoundProgressionService
         collapsed,
         cancellationToken);
 
-    if (includeThirdPlace && plannedMatches.Count == 1)
+    if (includeThirdPlace && nextRoundNumber == totalRounds)
     {
       await TryInsertThirdPlaceAsync(
           connection,
@@ -608,11 +614,18 @@ public sealed class RoundProgressionService
       return false;
     }
 
+    var droppedIds = await LoadDroppedEntryIdsAsync(connection, tx, tournamentId, cancellationToken);
+    var resolved = AutomaticByeHandler.CollapseDroppedSides(new[] { thirdPlace }, droppedIds);
+    if (resolved.Count == 0)
+    {
+      return false;
+    }
+
     await MatchWriter.InsertPlannedMatchesAsync(
         connection,
         tx,
         tournamentId,
-        new[] { thirdPlace },
+        resolved,
         cancellationToken);
 
     _logger.LogInformation(
@@ -620,6 +633,146 @@ public sealed class RoundProgressionService
         tournamentId,
         roundNumber);
     return true;
+  }
+
+  /// <summary>
+  /// Undoes automatically generated knockout rounds after <paramref name="roundNumber"/> so a
+  /// mis-entered result can be corrected. Pass 0 to undo the whole top cut and return to Swiss.
+  /// Returns false, changing nothing, if any of those matches has really been played.
+  /// The caller must record its result and then call <see cref="TryAdvanceIfRoundCompleteAsync"/>.
+  /// </summary>
+  public async Task<bool> TryRewindKnockoutAsync(
+      SqliteConnection connection,
+      SqliteTransaction tx,
+      long tournamentId,
+      int roundNumber,
+      CancellationToken cancellationToken = default)
+  {
+    var generated = new List<(long WinnerEntryId, bool IsBye)>();
+    await using (var selectCmd = new SqliteCommand(
+        """
+        SELECT player2_entry_id, winner_entry_id, is_completed
+        FROM matches
+        WHERE tournament_id = @tournamentId AND stage <> @swiss AND round_number > @roundNumber;
+        """,
+        connection,
+        tx))
+    {
+      selectCmd.Parameters.AddWithValue("@tournamentId", tournamentId);
+      selectCmd.Parameters.AddWithValue("@swiss", MatchStageValues.Swiss);
+      selectCmd.Parameters.AddWithValue("@roundNumber", roundNumber);
+      await using var reader = await selectCmd.ExecuteReaderAsync(cancellationToken);
+      while (await reader.ReadAsync(cancellationToken))
+      {
+        var isBye = reader.IsDBNull(0);
+        var isCompleted = reader.GetInt32(2) != 0;
+        if (isCompleted && !isBye)
+        {
+          return false;
+        }
+
+        generated.Add((reader.IsDBNull(1) ? 0 : reader.GetInt64(1), isBye));
+      }
+    }
+
+    if (generated.Count == 0)
+    {
+      return true;
+    }
+
+    foreach (var match in generated.Where(match => match.IsBye && match.WinnerEntryId > 0))
+    {
+      await MatchWriter.RevokeByeStatsAsync(connection, tx, match.WinnerEntryId, cancellationToken);
+    }
+
+    await using (var deleteCmd = new SqliteCommand(
+        """
+        DELETE FROM matches
+        WHERE tournament_id = @tournamentId AND stage <> @swiss AND round_number > @roundNumber;
+
+        UPDATE tournaments SET completed_at = NULL WHERE id = @tournamentId;
+        """,
+        connection,
+        tx))
+    {
+      deleteCmd.Parameters.AddWithValue("@tournamentId", tournamentId);
+      deleteCmd.Parameters.AddWithValue("@swiss", MatchStageValues.Swiss);
+      deleteCmd.Parameters.AddWithValue("@roundNumber", roundNumber);
+      await deleteCmd.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    if (roundNumber > 0)
+    {
+      await SetTournamentStageAsync(
+          connection, tx, tournamentId, TournamentStatusValues.TopCut, roundNumber, cancellationToken);
+    }
+    else
+    {
+      await using var reopenCmd = new SqliteCommand(
+          """
+          UPDATE tournament_entries SET is_eliminated = 0
+          WHERE tournament_id = @tournamentId AND is_dropped = 0;
+
+          UPDATE tournaments
+          SET status = @swiss,
+              current_round = (SELECT MAX(round_number) FROM matches
+                               WHERE tournament_id = @tournamentId AND stage = @swissStage)
+          WHERE id = @tournamentId;
+          """,
+          connection,
+          tx);
+      reopenCmd.Parameters.AddWithValue("@tournamentId", tournamentId);
+      reopenCmd.Parameters.AddWithValue("@swiss", TournamentStatusValues.Swiss);
+      reopenCmd.Parameters.AddWithValue("@swissStage", MatchStageValues.Swiss);
+      await reopenCmd.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    _logger.LogInformation(
+        "Rewound {Count} generated knockout match(es) after round {RoundNumber} of tournament {TournamentId}.",
+        generated.Count,
+        roundNumber,
+        tournamentId);
+    return true;
+  }
+
+  private static async Task<int> CountActiveEntriesAsync(
+      SqliteConnection connection,
+      SqliteTransaction tx,
+      long tournamentId,
+      CancellationToken cancellationToken)
+  {
+    await using var cmd = new SqliteCommand(
+        "SELECT COUNT(*) FROM tournament_entries WHERE tournament_id = @tournamentId AND is_dropped = 0;",
+        connection,
+        tx);
+    cmd.Parameters.AddWithValue("@tournamentId", tournamentId);
+    return Convert.ToInt32(await cmd.ExecuteScalarAsync(cancellationToken));
+  }
+
+  private static async Task<int> GetKnockoutRoundCountAsync(
+      SqliteConnection connection,
+      SqliteTransaction tx,
+      long tournamentId,
+      CancellationToken cancellationToken)
+  {
+    await using var cmd = new SqliteCommand(
+        """
+        SELECT COALESCE(MAX(bracket_slot), 1) FROM matches
+        WHERE tournament_id = @tournamentId AND stage = @stage AND round_number = 1;
+        """,
+        connection,
+        tx);
+    cmd.Parameters.AddWithValue("@tournamentId", tournamentId);
+    cmd.Parameters.AddWithValue("@stage", MatchStageValues.TopCut);
+    var openingSlots = Convert.ToInt32(await cmd.ExecuteScalarAsync(cancellationToken));
+
+    var rounds = 1;
+    for (var slots = 1; slots < openingSlots; slots *= 2)
+    {
+      rounds++;
+    }
+
+    return rounds;
   }
 
   private static async Task<bool> IsRoundCompleteAsync(

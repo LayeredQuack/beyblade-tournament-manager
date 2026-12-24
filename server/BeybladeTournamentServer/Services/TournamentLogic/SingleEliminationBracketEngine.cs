@@ -70,42 +70,35 @@ public sealed class SingleEliminationBracketEngine
     /// <summary>
     /// Creates the following top-cut round by pairing winners in bracket order.
     /// For example, winners of slots 1 and 2 play each other.
+    ///
+    /// Pairing goes by bracket slot, not list position: when a slot has no winner
+    /// (every player in it dropped) its neighbour advances on a bye.
     /// </summary>
     public IReadOnlyList<PlannedMatch> CreateNextRound(
         int nextRoundNumber,
         IReadOnlyCollection<CompletedBracketMatch> completedCurrentRound)
     {
-        var winnersInBracketOrder = completedCurrentRound
-            .OrderBy(match => match.BracketSlot)
+        if (completedCurrentRound.Count == 0)
+        {
+            throw new InvalidOperationException(
+                "A new elimination round requires at least one prior-round winner.");
+        }
+
+        return completedCurrentRound
+            .GroupBy(match => (match.BracketSlot + 1) / 2)
+            .OrderBy(group => group.Key)
+            .Select(group =>
+            {
+                var winners = group.OrderBy(match => match.BracketSlot).ToList();
+                return new PlannedMatch(
+                    Stage: "TopCut",
+                    RoundNumber: nextRoundNumber,
+                    BracketSlot: group.Key,
+                    Player1EntryId: winners[0].WinnerEntryId,
+                    Player2EntryId: winners.Count > 1 ? winners[1].WinnerEntryId : null,
+                    IsBye: winners.Count == 1);
+            })
             .ToList();
-
-        if (winnersInBracketOrder.Count < 2)
-        {
-            throw new InvalidOperationException(
-                "A new elimination round requires at least two prior-round winners.");
-        }
-
-        if (winnersInBracketOrder.Count % 2 != 0)
-        {
-            throw new InvalidOperationException(
-                "Completed bracket winners must be divisible into pairs.");
-        }
-
-        var plannedMatches = new List<PlannedMatch>();
-        var bracketSlot = 1;
-
-        for (var index = 0; index < winnersInBracketOrder.Count; index += 2)
-        {
-            plannedMatches.Add(new PlannedMatch(
-                Stage: "TopCut",
-                RoundNumber: nextRoundNumber,
-                BracketSlot: bracketSlot++,
-                Player1EntryId: winnersInBracketOrder[index].WinnerEntryId,
-                Player2EntryId: winnersInBracketOrder[index + 1].WinnerEntryId,
-                IsBye: false));
-        }
-
-        return plannedMatches;
     }
 
     /// <summary>

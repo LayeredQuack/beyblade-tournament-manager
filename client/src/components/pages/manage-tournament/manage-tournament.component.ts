@@ -1,13 +1,13 @@
-import { Component, computed, effect, inject, OnInit, signal } from '@angular/core';
+import { Component, computed, effect, inject, OnInit, signal, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { NgbAlertModule } from '@ng-bootstrap/ng-bootstrap';
 import {
   TournamentPlayer,
   TournamentSnapshot,
 } from '../../../generated/socket-message';
+import { CreateDraftService, RosterDraftPlayer } from '../../../services/create-draft.service';
 import { PlayerService } from '../../../services/player-service';
 import { TournamentService } from '../../../services/tournament-service';
 import { validatePlayerList } from '../../../utils/username-validation';
@@ -19,18 +19,9 @@ import { PlayerAvatarComponent } from '../../shared/player-avatar.component';
 
 type ManageMode = 'create' | 'edit';
 
-interface RosterDraftPlayer {
-  playerId: number;
-  username: string;
-  displayName: string;
-  profilePictureUrl: string | null;
-}
-
 @Component({
   selector: 'app-manage-tournament',
-  standalone: true,
   imports: [
-    CommonModule,
     FormsModule,
     NgbAlertModule,
     RouterLink,
@@ -43,15 +34,20 @@ interface RosterDraftPlayer {
 export class ManageTournamentComponent implements OnInit {
   private readonly tournamentService = inject(TournamentService);
   private readonly playerService = inject(PlayerService);
+  private readonly createDraft = inject(CreateDraftService);
+  private readonly router = inject(Router);
 
   protected readonly mode = signal<ManageMode>('create');
 
-  protected readonly tournamentName = signal('Local Beyblade Tournament');
-  protected readonly swissRounds = signal(4);
-  protected readonly topCutSize = signal(8);
-  protected readonly includeThirdPlaceMatch = signal(false);
+  protected readonly tournamentName = signal(this.createDraft.value.name);
+  protected readonly swissRounds = signal(this.createDraft.value.swissRounds);
+  protected readonly topCutSize = signal(this.createDraft.value.topCutSize);
+  protected readonly includeThirdPlaceMatch = signal(this.createDraft.value.includeThirdPlaceMatch);
 
-  protected readonly players = signal<RosterDraftPlayer[]>([]);
+  protected readonly players = signal<RosterDraftPlayer[]>(this.createDraft.value.players);
+
+  /** Entry whose drop is waiting for a second, confirming click. */
+  protected readonly dropEntryId = signal<number | null>(null);
 
   protected readonly swapEntryId = signal<number | null>(null);
   protected readonly swapCandidate = signal<PickerPlayer | null>(null);
@@ -182,7 +178,13 @@ export class ManageTournamentComponent implements OnInit {
     this.tournamentService.tournamentCreated$
       .pipe(takeUntilDestroyed())
       .subscribe(({ tournament }) => {
+        const startedHere = this.isCreate() && this.isSubmitting();
         this.isSubmitting.set(false);
+        if (startedHere) {
+          this.createDraft.clear();
+          this.restoreDraft();
+          void this.router.navigateByUrl('/bracket');
+        }
         this.statusMessage.set(
           `Started "${tournament.name}" (#${tournament.id}) with ${tournament.playerCount} players.`
         );
@@ -195,6 +197,22 @@ export class ManageTournamentComponent implements OnInit {
         this.isSubmitting.set(false);
         this.errorMessage.set(message);
       });
+
+    // Leaving to register a late blader must not lose the roster picked so far.
+    effect(() => {
+      const draft = {
+        name: this.tournamentName(),
+        swissRounds: this.swissRounds(),
+        topCutSize: this.topCutSize(),
+        includeThirdPlaceMatch: this.includeThirdPlaceMatch(),
+        players: this.players(),
+      };
+      if (untracked(this.isCreate)) this.createDraft.save(draft);
+    });
+
+    effect(() => {
+      if (!this.isConnected()) this.isSubmitting.set(false);
+    });
 
     effect(() => {
       if (this.mode() !== 'edit') {
@@ -221,11 +239,12 @@ export class ManageTournamentComponent implements OnInit {
 
     this.mode.set(next);
     this.swapEntryId.set(null);
+    this.dropEntryId.set(null);
     this.errorMessage.set(null);
     this.statusMessage.set(null);
 
     if (next === 'create') {
-      this.resetCreateForm();
+      this.restoreDraft();
       return;
     }
 
@@ -381,6 +400,7 @@ export class ManageTournamentComponent implements OnInit {
     this.errorMessage.set(null);
     this.statusMessage.set(null);
     this.swapEntryId.set(null);
+    this.dropEntryId.set(null);
 
     const sent = this.tournamentService.dropTournamentPlayer(tournamentId, player.entryId);
     if (!sent) {
@@ -398,6 +418,7 @@ export class ManageTournamentComponent implements OnInit {
       return;
     }
     this.swapEntryId.set(player.entryId);
+    this.dropEntryId.set(null);
     this.swapCandidate.set(null);
     this.errorMessage.set(null);
   }
@@ -452,12 +473,13 @@ export class ManageTournamentComponent implements OnInit {
     this.isSubmitting.set(false);
   }
 
-  private resetCreateForm(): void {
-    this.tournamentName.set('Local Beyblade Tournament');
-    this.swissRounds.set(4);
-    this.topCutSize.set(8);
-    this.includeThirdPlaceMatch.set(false);
-    this.players.set([]);
+  private restoreDraft(): void {
+    const draft = this.createDraft.value;
+    this.tournamentName.set(draft.name);
+    this.swissRounds.set(draft.swissRounds);
+    this.topCutSize.set(draft.topCutSize);
+    this.includeThirdPlaceMatch.set(draft.includeThirdPlaceMatch);
+    this.players.set(draft.players);
     this.swapCandidate.set(null);
   }
 }

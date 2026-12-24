@@ -4,8 +4,12 @@ This document tracks intentionally deferred functionality for Beyblade Tournamen
 
 ## Application settings
 
-- **Light theme:** The settings menu currently displays DARK as the default and keeps the LIGHT/DARK controls disabled. Implement a real theme preference, persistence, and complete component styling in a later release.
 - **Configure database:** The settings menu contains a disabled placeholder. Future work should let an operator configure an existing supported SQL database, validate connectivity, and safely migrate or initialize the schema.
+
+## Access
+
+- **PIN for the REST integration:** `POST /CreateTournament` and `GET /api/tournaments/{id}` work without the operator PIN, so that existing integrations keep working. Add a shared key that both sides know.
+- **HTTPS:** The PIN and login travel over plain HTTP on the local network. Use a trusted Wi-Fi network.
 
 ## Release and distribution
 
@@ -17,4 +21,4 @@ This document tracks intentionally deferred functionality for Beyblade Tournamen
 ## Database and data portability
 
 - **Database configuration UI:** Support selecting/configuring a database connection without exposing credentials in client-side code.
-- **Backup and restore:** Provide operator-friendly database backup and restore workflows before supporting external database configuration.
+- **Photos in backups:** Backups hold the database only. Profile pictures in `uploads/` have to be copied separately.

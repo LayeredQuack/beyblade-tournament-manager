@@ -27,7 +27,28 @@ Run a local event without accounts, cloud, or a separate database server:
 - Record match scores as they happen; the server owns winners, standings, career stats, and automatic round advancement.
 - Keep everything on disk so the event can be resumed after a restart.
 
-The product is a **match organizer**, not a streaming overlay. Manage Players is the player directory: register bladers with username, display name, and optional contact info, optionally a photo, then edit contact info or the photo later. Manage Tournament only adds already-registered players to a roster. Tournament History is a nav tab only. The server still find-or-creates by username when starting or swapping, so older clients keep working.
+The product is a **match organizer**, not a streaming overlay. Manage bladers is the player directory: register bladers with username, display name, and optional contact info, optionally a photo, then edit contact info or the photo later. Manage Tournament only adds already-registered players to a roster. Tournament History is a nav tab only. The server still find-or-creates by username when starting or swapping, so older clients keep working.
+
+---
+
+## Players and the operator
+
+Everyone who opens the app sees the player pages: **My matches**, **Live**, **Bladers** and **Hall of Champions**. They can look at everything there and change nothing.
+
+The operator logs in with a PIN and also gets **Tournament**, **Manage bladers**, **Change log** and **Backups**, plus the score buttons on the Live page.
+
+1. **First time:** on the computer that runs the server, open the app, click the cog in the top right and choose **Set the operator PIN…** (4 to 12 digits). Only that computer can set the first PIN.
+2. **Any other device:** cog, **Operator login…**, enter the PIN. A device stays logged in for 30 days, or until **Log out**.
+3. **Players:** cog, **Follow on a phone…** shows a QR code. The Live page shows it too on wide screens. Phones must be on the same network.
+
+Changing the PIN logs out every other device. Forgot it? Choose **Change PIN…** on the host computer; the old one is not needed there. After five wrong tries a device has to wait, longer each time.
+
+The server checks this for every message, so hiding buttons is not what protects the event. The one exception is the REST integration, see [`docs/REST-INTEGRATION.md`](docs/REST-INTEGRATION.md).
+
+## When something goes wrong
+
+- **Wrong score:** use **Correct** on the battle, or **Undo** in the Change log. Undo takes back the newest change with everything it caused, such as a new round, and can go back step by step to the start of the event.
+- **Bigger mistakes:** Backups are made at the start of each round and at the end of an event, in a folder next to the database (`beyblade-backups`). The newest 60 are kept. **Restore** replaces *all* data with that backup, and first saves the current data as another backup. Photos are not included.
 
 ---
 
@@ -41,7 +62,16 @@ The product is a **match organizer**, not a streaming overlay. Manage Players is
 | `> 0` | `≥ 2` | Swiss, then single-elim top cut of that size |
 | `0` | `= player count` | Direct single elimination of the whole field |
 
-If the requested top-cut size is larger than the roster, both client and server coerce the event into direct elimination.
+If the top cut is larger than the roster, the setup page asks whether to keep Swiss with a smaller cut or skip Swiss. A request sent straight to the server is still turned into direct elimination.
+
+**Stadiums**
+
+- Set how many matches can be played at once. The server sends the next matches to free stadiums and the Live page shows who plays where and who is on deck.
+- The number can be changed during the event.
+
+**Blader profiles**
+
+- Every blader has a public page with titles, win rate, record against each opponent, favourite combos and past events. Contact info is only sent to operators.
 
 **Swiss**
 
@@ -78,9 +108,10 @@ Browser  --HTTP-->  ASP.NET static files (Angular SPA in server/www/browser)
 Browser  --WS /ws-->  Realtime/SocketEndpoint
                         │
                         ▼
-                 SocketMessageRouter   one change at a time, errors, broadcast, reply
+                 SocketMessageRouter   operator check, one change at a time, errors, broadcast, reply
                    ├─ TournamentMessages ──► query / lifecycle / result / beyblades / progression / edit services
-                   ├─ PlayerMessages ──────► PlayerDirectoryService
+                   ├─ PlayerMessages ──────► PlayerDirectoryService, BladerProfileService
+                   ├─ OperatorMessages ────► OperatorAccess, ChangeLogService, BackupService
                    └─ RestTargetMessages
                         │
                         ▼
@@ -102,6 +133,7 @@ bb_t_m/
 │   ├── BeybladeStream.Contracts/     reusable REST DTOs and NuGet package
 │   ├── BeybladeTournamentServer/      runnable host
 │   │   ├── Program.cs                 startup and wiring
+│   │   ├── Access/                    operator PIN and logins
 │   │   ├── Realtime/                  /ws: routing, one handler per message, broadcasts
 │   │   ├── Hosting/                   static files, uploads, version
 │   │   ├── Integration/               REST endpoints and outbound updates
@@ -147,6 +179,15 @@ The client always opens `ws(s)://{page host}/ws`. When the SPA is served by .NET
 | `get-players` | `players-loaded` | Player directory with lifetime records; optional username/display search |
 | `update-player` | `player-updated` | Change display name, contact info, or profile picture; username is not editable |
 | `create-player` | `player-created` | Insert a player. `contactInfo` and `profilePictureUrl` may be `null`; both can be updated later |
+| `get-blader-profile` | `blader-profile-loaded` | Titles, record, rivals, combos and events of one blader |
+| `set-operator-pin` / `operator-login` / `operator-resume` | `operator-logged-in` or `access-state` | Set the PIN, log in with it, or log in again with a saved token |
+| `operator-logout` | `access-state` | Forget this device's login |
+| `get-tournament-changes` | `tournament-changes-loaded` | The change log of one event, newest first |
+| `undo-tournament-change` | `tournament-state` | Take back the newest change |
+| `get-backups` / `create-backup` | `backups-loaded` | List backups, or make one now |
+| `restore-backup` | `data-restored` | Replace all data with a backup; every screen reloads |
+
+Without a login only `get-active-tournaments`, `get-tournament`, `get-past-tournaments`, `get-next-match`, `get-players`, `get-blader-profile` and the login messages work. Anything else gets the error `OPERATOR_ONLY`.
 
 Unknown `type` → `error` with code `UNSUPPORTED_MESSAGE_TYPE`. Other codes include `VALIDATION_ERROR`, `INVALID_STATE`, `NOT_FOUND`, `INVALID_JSON`, `INVALID_PAYLOAD`, `INTERNAL_ERROR`. Error payload shape:
 
@@ -203,6 +244,7 @@ players 1───N tournament_entries N───1 tournaments
 | `current_round` | Swiss round counter |
 | `top_cut_size` | `0` means Swiss-only |
 | `include_third_place_match` | INTEGER 0/1; set from create/edit payloads |
+| `stadium_count` | How many matches can be played at once |
 | `created_at` / `completed_at` | TEXT; `completed_at` nullable |
 
 **`tournament_entries`** — a player's record *in this event*. Unique `(tournament_id, player_id)`.
@@ -232,7 +274,10 @@ players 1───N tournament_entries N───1 tournaments
 | `player1_points` / `player2_points` | Burst totals |
 | `player*_three/two/one_point_finishes` | Optional finish breakdown |
 | `player1_beyblades` / `player2_beyblades` | TEXT NOT NULL DEFAULT ''; match-specific combo notes for each participant |
+| `stadium` | Stadium the match is played at; NULL while it waits |
 | `is_completed` / `completed_at` | Bye rows are inserted already complete |
+
+**`tournament_changes`** — the change log: what changed, who did it, and the state before it, which is what Undo restores.
 
 **`player_lifetime_stats`** — career totals keyed by `player_id`. Updated when a match is recorded or a bye is granted. Also tracks `three/two/one_point_lost` (finishes conceded), which are not currently exposed on the snapshot.
 
@@ -258,15 +303,17 @@ Working directory matters for the server: `Angular:BuildPath` is `../www/browser
 
 - Top-Cut bracket state is reconstructed from server match snapshots, including persisted match IDs and completed winners.
 - Top-Cut result entry is enabled only for a server-created match. Locally predicted future slots remain read-only until the server creates and broadcasts their match rows.
-- Top-Cut local-only undo was removed because the server does not expose a persisted match rollback operation; the UI must not imply that a saved result has been reverted.
+- Undo is done by the server (`undo-tournament-change`); the client never reverts a result by itself.
 - Client standings sorting and finish-point addition use shared utilities.
 - Server round-readiness and Top-Cut stage-transition SQL are consolidated, standings SQL tie-break ordering is shared, and mirrored player-stat updates use parameterized helper methods.
 - The in-progress drop workflow reuses `AutomaticByeHandler` for pure dropped-side resolution; `MatchWriter` continues to persist byes and voids.
 - A server tournament-logic test project covers Swiss byes/rematch fallback, bracket seeding, third-place pairing, and dropped-side bye handling.
 
-Run `npm run server:build` and then `npm run rehearse` before an event. It plays full tournaments against the real server over WebSockets, using temporary databases, and covers late corrections, drops, frozen screens, two operators and a server crash.
+Run `npm run server:build` and then `npm run rehearse` before an event. It plays full tournaments against the real server over WebSockets, using temporary databases, and covers late corrections, drops, undo, backups, spectators trying to change things, frozen screens, two operators and a server crash.
 
 Results can be corrected with **Correct** on any finished battle. Changing the winner of a knockout match redraws the later rounds, as long as none of them has been played.
+
+GitHub runs all of these on every push (`.github/workflows/tests.yml`), and Jenkins runs them before it packages a release. Install the client with `npm ci`; with `--legacy-peer-deps` the client tests cannot start.
 
 Run client tests from `client/` with `npm test`. Run server tests from `server/` with `dotnet test BeybladeTournamentServer.sln`.
 

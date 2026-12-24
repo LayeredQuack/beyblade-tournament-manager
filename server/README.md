@@ -4,7 +4,7 @@
 
 HTTP serves static files and the SPA, plus the REST integration routes `/CreateTournament`, `/api/tournaments/{id}`, and the outbound notification client. Tournament commands in the UI still use `/ws`. CORS is wide open (`AllowAnyOrigin`) so `ng serve` on :4200 can reach the server during development; in the hosted layout the SPA and socket share origin.
 
-Target framework `net10.0`. Runtime packages that matter: `Microsoft.Data.Sqlite`. Also referenced but unused: Swashbuckle, `System.IO.Abstractions`.
+Target framework `net10.0`. Runtime packages that matter: `Microsoft.Data.Sqlite`.
 
 After each `dotnet build`, Node runs `scripts/generate-socket-ts.mjs` and rewrites `client/src/generated/socket-message/index.ts` from the C# contracts. Skip with `-p:SkipTypeGen=true`.
 
@@ -22,6 +22,13 @@ Composition root:
 - Maps `/ws` (see **Realtime** below).
 - Serves `Angular:BuildPath` (`../www/browser` relative to CWD) with default files, static files, and `MapFallbackToFile("index.html")`. Missing folder → warning + empty directory.
 - Binds `http://0.0.0.0:{Port}` from `appsettings.json` (default **5001**).
+
+## Operator access (`Access/`)
+
+- `OperatorAccess` keeps the salted PIN hash and the hashes of login tokens in `<database>.operator.json`, next to the database and not in it, so restoring a backup never changes the PIN. Delete the file to start without a PIN.
+- `ClientSession` is one connected browser. `HostComputer` decides whether it runs on the server's own computer, which is the only place where the first PIN can be set.
+- Messages are for operators unless a module lists them in `PublicMessages`. A new message is therefore closed until someone opens it.
+- `RequireOperator()` protects HTTP routes with the `X-Operator-Token` header (photo upload and backup download). The REST integration routes are open.
 
 ## Realtime (`Realtime/`)
 
@@ -46,6 +53,10 @@ Composition root:
 | `get-players` | `PlayerDirectoryService.GetPlayersAsync` | `players-loaded` |
 | `update-player` | `PlayerDirectoryService.UpdatePlayerAsync` | `player-updated` |
 | `create-player` | `PlayerDirectoryService.CreatePlayerAsync` | `player-created` |
+| `get-blader-profile` | `BladerProfileService` | `blader-profile-loaded` |
+| `set-operator-pin`, `operator-login`, `operator-resume`, `operator-logout` | `OperatorAccess` | `operator-logged-in`, `access-state` |
+| `get-tournament-changes`, `undo-tournament-change` | `ChangeLogService` | `tournament-changes-loaded`, `tournament-state` |
+| `get-backups`, `create-backup`, `restore-backup` | `BackupService` | `backups-loaded`, `data-restored` |
 
 Exceptions map to `VALIDATION_ERROR` / `INVALID_STATE` / `NOT_FOUND` / `INVALID_JSON` / `INTERNAL_ERROR`. Tournament mutation handlers broadcast `tournament-changed` snapshots to all other connected clients.
 
@@ -70,10 +81,22 @@ Registered as its own singleton. Shares `TournamentDbAccess`.
 
 - **`GetPlayersAsync`** — optional `searchText` (username or display name, `LIKE` / case-insensitive), `limit` (default 500, max 2000), `offset`. When `includeRecords` is true (the client always sends true), each `PlayerListItem` includes:
   - `tournamentsPlayed` — distinct `tournament_entries`
-  - `tournamentsWon` — completed events where the player won the Final, or (Swiss-only) tied for most wins
+  - `tournamentsWon` — titles, decided by `TournamentChampion`, the same rule that names the champion on screen
   - match W/L, byes, points for/against from `player_lifetime_stats`
 - **`UpdatePlayerAsync`** — required display name (same 1–32 / charset rules as tournament setup). `contactInfo` is optional multiline text (max 500 characters); `profilePictureUrl` may be null to clear. Username is not editable. Missing id → `NOT_FOUND`.
 - **`CreatePlayerAsync`** — insert username (lowercase) + display name. `contactInfo` and `profilePictureUrl` are optional (`null` stores no contact details or photo). Duplicate username → `INVALID_STATE`. Also ensures a `player_lifetime_stats` row. Contact info and a photo can be added or changed later with `UpdatePlayerAsync`.
+
+### `ChangeLogService` and `TournamentChangeRecorder`
+
+Every change to an event stores a copy of the event as it was before, in the same transaction as the change. Undo puts that copy back and recalculates the statistics, so it also removes a round that the change had started. Only the newest change can be undone.
+
+### `BackupService`
+
+Copies the database at the start of each round and when an event ends, keeps the newest 60, and checks a backup before restoring it. The current data is backed up first.
+
+### `StadiumAssigner`
+
+Gives free stadiums to waiting matches after every change, in the order of `TournamentLogic/MatchQueue`. A match keeps its stadium until it is finished.
 
 ### `TournamentDbAccess`
 

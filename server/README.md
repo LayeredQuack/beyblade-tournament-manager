@@ -88,7 +88,7 @@ Registered as its own singleton. Shares `TournamentDbAccess`.
 
 ### `ChangeLogService` and `TournamentChangeRecorder`
 
-Every change to an event stores a copy of the event as it was before, in the same transaction as the change. Undo puts that copy back and recalculates the statistics, so it also removes a round that the change had started. Only the newest change can be undone.
+Before every change the event is copied, and once the change is saved the copy goes into the change log. If writing the log or a backup fails, the change still stands and the error is only logged. Undo puts the copy back and recalculates the statistics, so it also removes a round that the change had started. Only the newest change can be undone.
 
 ### `BackupService`
 

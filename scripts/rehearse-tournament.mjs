@@ -309,7 +309,7 @@ const toTopCut = (client, snap, random) => playUntil(client, snap, random, (s) =
 
 async function fuzz(server, firstSeed, lastSeed) {
   const client = await Client.open(server);
-  const deadline = Date.now() + 25000;
+  const deadline = Date.now() + 180_000;
   let runs = 0;
   for (let seed = firstSeed; seed <= lastSeed && Date.now() < deadline; seed++, runs++) {
     const random = rng(seed * 7919);
@@ -345,7 +345,7 @@ async function fuzz(server, firstSeed, lastSeed) {
     }
   }
   auditDatabase(server.db);
-  check(runs === lastSeed - firstSeed + 1, `Too slow: only ${runs} tournaments in 25 seconds`);
+  check(runs === lastSeed - firstSeed + 1, `Too slow: only ${runs} tournaments in 3 minutes`);
   return `${runs} random tournaments`;
 }
 

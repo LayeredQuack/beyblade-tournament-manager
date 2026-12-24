@@ -22,7 +22,7 @@
         aria-label="Beyblades for this match" placeholder="Wizard Rod 1-60 Hexa&#10;Dran Sword 1-80 Rush&#10;Bullet Griffin Free Ball"
         [ngModel]="draftBeyblades()" (ngModelChange)="draftBeyblades.set($event)"></textarea>
       <div class="d-flex justify-content-end gap-2 mt-2">
-        <button type="button" class="btn btn-sm btn-primary" (click)="save(popover)">SAVE</button>
+        <button type="button" class="btn btn-sm btn-primary" [disabled]="isSaving()" (click)="save(popover)">{{ isSaving() ? 'SAVING…' : 'SAVE' }}</button>
         <button type="button" class="btn btn-sm btn-outline-secondary" (click)="cancelEdit(popover)">CANCEL</button>
       </div>
       } @else {

@@ -1,4 +1,4 @@
-import { Component, DestroyRef, computed, effect, inject, input, signal } from '@angular/core';
+import { Component, DestroyRef, computed, effect, inject, input, signal, untracked, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { NgbPopover, NgbPopoverModule } from '@ng-bootstrap/ng-bootstrap';
@@ -15,6 +15,8 @@ export class PlayerBeybladesComponent {
   private readonly tournamentService = inject(TournamentService);
   private readonly destroyRef = inject(DestroyRef);
 
+  private readonly popover = viewChild.required(NgbPopover);
+
   readonly playerName = input.required<string>();
   readonly tournamentId = input.required<number>();
   readonly matchId = input.required<number>();
@@ -25,9 +27,9 @@ export class PlayerBeybladesComponent {
 
   protected readonly isEditing = signal(false);
   protected readonly draftBeyblades = signal('');
-  protected readonly localValue = signal<string | null>(null);
+  protected readonly isSaving = signal(false);
   protected readonly errorMessage = signal<string | null>(null);
-  protected readonly currentBeyblades = computed(() => this.localValue() ?? this.beyblades() ?? '');
+  protected readonly currentBeyblades = computed(() => this.beyblades() ?? '');
 
   private closeTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -40,8 +42,9 @@ export class PlayerBeybladesComponent {
       if (previousIdentity !== identity || previousInput !== incoming) {
         previousIdentity = identity;
         previousInput = incoming;
-        this.localValue.set(null);
         this.draftBeyblades.set(incoming);
+        if (untracked(this.isSaving)) this.popover().close();
+        this.isSaving.set(false);
         this.isEditing.set(false);
         this.errorMessage.set(null);
       }
@@ -51,6 +54,7 @@ export class PlayerBeybladesComponent {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((message) => {
         if (this.isEditing()) {
+          this.isSaving.set(false);
           this.errorMessage.set(message);
         }
       });
@@ -95,26 +99,27 @@ export class PlayerBeybladesComponent {
   protected cancelEdit(popover: NgbPopover): void {
     this.draftBeyblades.set(this.currentBeyblades());
     this.errorMessage.set(null);
+    this.isSaving.set(false);
     this.isEditing.set(false);
     popover.close();
   }
 
+  /** Stays open until the server's copy shows the new text, so a failed save loses nothing. */
   protected save(popover: NgbPopover): void {
-    if (this.readOnly()) return;
+    if (this.readOnly() || this.isSaving()) return;
     const value = this.draftBeyblades().trim();
+    if (value === this.currentBeyblades()) {
+      this.cancelEdit(popover);
+      return;
+    }
+
+    this.errorMessage.set(null);
     const sent = this.tournamentService.updateMatchBeyblades({
       tournamentId: this.tournamentId(),
       matchId: this.matchId(),
       entryId: this.entryId(),
       beyblades: value,
     });
-
-    if (!sent) return;
-
-    this.localValue.set(value);
-    this.draftBeyblades.set(value);
-    this.errorMessage.set(null);
-    this.isEditing.set(false);
-    popover.close();
+    this.isSaving.set(sent);
   }
 }

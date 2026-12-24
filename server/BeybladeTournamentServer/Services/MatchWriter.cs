@@ -6,9 +6,9 @@ namespace BeybladeTournamentServer.Services;
 /// <summary>
 /// Persists planned matches and applies automatic byes on the same connection/transaction.
 ///
-/// Every bye is written as a completed match: <c>player2</c> null, winner = recipient,
-/// <c>wins</c> and <c>byes</c> incremented on the entry and on lifetime stats.
-/// Score recording is rejected for these rows.
+/// Every bye is written as a completed match: <c>player2</c> null, winner = recipient.
+/// Score recording is rejected for these rows, and <see cref="PlayerStatistics"/> counts them
+/// as a win and a bye.
 /// </summary>
 internal static class MatchWriter
 {
@@ -30,13 +30,6 @@ internal static class MatchWriter
 
             if (plannedMatch.IsBye)
             {
-                await AwardByeStatsAsync(
-                    connection,
-                    tx,
-                    tournamentId,
-                    plannedMatch.Player1EntryId,
-                    cancellationToken);
-
                 player2EntryId = null;
                 winnerEntryId = plannedMatch.Player1EntryId;
                 isCompleted = true;
@@ -78,6 +71,11 @@ internal static class MatchWriter
 
             await matchInsertCmd.ExecuteNonQueryAsync(cancellationToken);
         }
+
+        if (plannedMatches.Any(match => match.IsBye))
+        {
+            await PlayerStatistics.RecalculateAsync(connection, tx, tournamentId, cancellationToken);
+        }
     }
 
     /// <summary>
@@ -92,13 +90,6 @@ internal static class MatchWriter
         long recipientEntryId,
         CancellationToken cancellationToken)
     {
-        await AwardByeStatsAsync(
-            connection,
-            tx,
-            tournamentId,
-            recipientEntryId,
-            cancellationToken);
-
         var utcNowIso = DateTimeOffset.UtcNow.ToString("o");
 
         await using var matchCmd = new SqliteCommand(
@@ -126,6 +117,7 @@ internal static class MatchWriter
         matchCmd.Parameters.AddWithValue("@matchId", matchId);
         matchCmd.Parameters.AddWithValue("@tournamentId", tournamentId);
         await matchCmd.ExecuteNonQueryAsync(cancellationToken);
+        await PlayerStatistics.RecalculateAsync(connection, tx, tournamentId, cancellationToken);
     }
 
     public static async Task VoidMatchAsync(
@@ -150,78 +142,5 @@ internal static class MatchWriter
         voidCmd.Parameters.AddWithValue("@completedAt", utcNowIso);
         voidCmd.Parameters.AddWithValue("@matchId", matchId);
         await voidCmd.ExecuteNonQueryAsync(cancellationToken);
-    }
-
-    /// <summary>Takes back an automatic bye win when its generated match is removed.</summary>
-    public static async Task RevokeByeStatsAsync(
-        SqliteConnection connection,
-        SqliteTransaction tx,
-        long entryId,
-        CancellationToken cancellationToken)
-    {
-        await using var cmd = new SqliteCommand(
-            """
-        UPDATE tournament_entries
-        SET wins = wins - 1, byes = byes - 1
-        WHERE id = @entryId;
-        UPDATE player_lifetime_stats
-        SET wins = wins - 1, byes = byes - 1
-        WHERE player_id = (SELECT player_id FROM tournament_entries WHERE id = @entryId);
-        """,
-            connection,
-            tx);
-        cmd.Parameters.AddWithValue("@entryId", entryId);
-        await cmd.ExecuteNonQueryAsync(cancellationToken);
-    }
-
-    public static async Task AwardByeStatsAsync(
-        SqliteConnection connection,
-        SqliteTransaction tx,
-        long tournamentId,
-        long entryId,
-        CancellationToken cancellationToken)
-    {
-        await using (var byeRecipientCmd = new SqliteCommand(
-            """
-        UPDATE tournament_entries
-        SET wins = wins + 1, byes = byes + 1
-        WHERE id = @entryId AND tournament_id = @tournamentId;
-        """,
-            connection,
-            tx))
-        {
-            byeRecipientCmd.Parameters.AddWithValue("@entryId", entryId);
-            byeRecipientCmd.Parameters.AddWithValue("@tournamentId", tournamentId);
-            await byeRecipientCmd.ExecuteNonQueryAsync(cancellationToken);
-        }
-
-        object? playerIdObj;
-        await using (var playerIdCmd = new SqliteCommand(
-            "SELECT player_id FROM tournament_entries WHERE id = @entryId LIMIT 1;",
-            connection,
-            tx))
-        {
-            playerIdCmd.Parameters.AddWithValue("@entryId", entryId);
-            playerIdObj = await playerIdCmd.ExecuteScalarAsync(cancellationToken);
-        }
-
-        if (playerIdObj is null || playerIdObj is DBNull)
-        {
-            return;
-        }
-
-        var playerId = Convert.ToInt64(playerIdObj);
-        await using var lifetimeCmd = new SqliteCommand(
-            """
-        INSERT OR IGNORE INTO player_lifetime_stats (player_id)
-        VALUES (@playerId);
-        UPDATE player_lifetime_stats
-        SET wins = wins + 1, byes = byes + 1
-        WHERE player_id = @playerId;
-        """,
-            connection,
-            tx);
-        lifetimeCmd.Parameters.AddWithValue("@playerId", playerId);
-        await lifetimeCmd.ExecuteNonQueryAsync(cancellationToken);
     }
 }

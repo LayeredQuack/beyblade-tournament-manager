@@ -12,7 +12,7 @@ namespace BeybladeTournamentServer.Tests;
 /// <summary>
 /// Exercises the real SQLite transaction path used when a match result is first recorded
 /// and later corrected. These tests intentionally cover persistence and statistics together;
-/// pure delta arithmetic is covered by MatchStatisticsDeltaTests.
+/// progression rules are covered without a database by TournamentProgressionTests.
 /// </summary>
 public sealed class MatchResultServiceIntegrationTests
 {
@@ -251,6 +251,72 @@ public sealed class MatchResultServiceIntegrationTests
     Assert.Equal(statsBefore, await fixture.GetEntryStatsAsync(match.Player1EntryId));
   }
 
+  [Fact]
+  public async Task Statistics_AreRebuiltFromMatches_WhateverTheStoredTotalsSaid()
+  {
+    await using var fixture = await TournamentFixture.CreateAsync();
+    var match = await fixture.GetOpeningMatchAsync();
+    await fixture.ExecuteAsync(
+        "UPDATE tournament_entries SET wins = 9, points_given = 99; UPDATE player_lifetime_stats SET losses = 9;");
+
+    await fixture.MatchResults.RecordMatchResultAsync(new RecordMatchResultRequestPayload(
+        fixture.TournamentId, match.MatchId, Player1Points: 3, Player2Points: 0, Player1ThreePointFinishes: 1));
+
+    Assert.Equal((1, 0, 3, 0, 1, 0, 0), await fixture.GetEntryStatsAsync(match.Player1EntryId));
+    Assert.Equal((0, 1, 0, 3, 0, 0, 0), await fixture.GetEntryStatsAsync(match.Player2EntryId));
+    Assert.Equal((1, 0, 3, 0, 1, 0, 0), await fixture.GetLifetimeStatsAsync(match.Player1Id));
+    Assert.Equal((0, 1, 0, 3, 0, 0, 0), await fixture.GetLifetimeStatsAsync(match.Player2Id));
+  }
+
+  [Fact]
+  public async Task SwappingAPlayer_KeepsFinishedMatchesOnTheRecordOfWhoeverPlayedThem()
+  {
+    await using var fixture = await TournamentFixture.CreateAsync();
+    var match = await fixture.GetOpeningMatchAsync();
+    await fixture.MatchResults.RecordMatchResultAsync(new RecordMatchResultRequestPayload(
+        fixture.TournamentId, match.MatchId, Player1Points: 3, Player2Points: 1));
+
+    var snapshot = await fixture.Edits.SwapPlayerAsync(new SwapTournamentPlayerRequestPayload(
+        fixture.TournamentId, match.Player1EntryId, "substitute", "Substitute"));
+    var substituteId = snapshot.Players.Single(player => player.EntryId == match.Player1EntryId).PlayerId;
+
+    // Correcting the old match changes the original player's career, not the substitute's.
+    await fixture.MatchResults.RecordMatchResultAsync(new RecordMatchResultRequestPayload(
+        fixture.TournamentId, match.MatchId, Player1Points: 1, Player2Points: 4));
+    Assert.Equal((0, 1, 1, 4, 0, 0, 0), await fixture.GetLifetimeStatsAsync(match.Player1Id));
+    Assert.Equal((0, 0, 0, 0, 0, 0, 0), await fixture.GetLifetimeStatsAsync(substituteId));
+
+    // The substitute's own match counts for them, and the roster slot carries both results.
+    var next = Assert.Single(await fixture.GetMatchesAsync("Swiss", 2));
+    var slotIsPlayer1 = next.Player1EntryId == match.Player1EntryId;
+    await fixture.MatchResults.RecordMatchResultAsync(new RecordMatchResultRequestPayload(
+        fixture.TournamentId, next.MatchId, Player1Points: slotIsPlayer1 ? 5 : 0, Player2Points: slotIsPlayer1 ? 0 : 5));
+    Assert.Equal((0, 1, 1, 4, 0, 0, 0), await fixture.GetLifetimeStatsAsync(match.Player1Id));
+    Assert.Equal((1, 0, 5, 0, 0, 0, 0), await fixture.GetLifetimeStatsAsync(substituteId));
+    Assert.Equal((1, 1, 6, 4, 0, 0, 0), await fixture.GetEntryStatsAsync(match.Player1EntryId));
+  }
+
+  [Fact]
+  public async Task CorrectingOnlyAnEarlierScore_DoesNotReviveAPlayerWhoLostLater()
+  {
+    await using var fixture = await TournamentFixture.CreateAsync(playerCount: 8, swissRounds: 0, topCutSize: 8);
+    var quarterfinals = await fixture.GetMatchesAsync("TopCut", 1);
+    foreach (var match in quarterfinals) await RecordAsync(match, 4, 1);
+    var semifinal = (await fixture.GetMatchesAsync("TopCut", 2))[0];
+    await RecordAsync(semifinal, 0, 4);
+    Assert.True(await fixture.IsEntryEliminatedAsync(semifinal.Player1EntryId));
+
+    // Same winner, corrected score, in the quarterfinal that player won earlier.
+    await RecordAsync(quarterfinals.Single(match => match.Player1EntryId == semifinal.Player1EntryId), 5, 2);
+
+    Assert.True(await fixture.IsEntryEliminatedAsync(semifinal.Player1EntryId));
+    Assert.False(await fixture.IsEntryEliminatedAsync(semifinal.Player2EntryId));
+
+    Task RecordAsync(OpeningMatch match, int player1Points, int player2Points) =>
+        fixture.MatchResults.RecordMatchResultAsync(new RecordMatchResultRequestPayload(
+            fixture.TournamentId, match.MatchId, player1Points, player2Points));
+  }
+
   private sealed class TournamentFixture : IAsyncDisposable
   {
     private readonly string _directory;
@@ -261,6 +327,7 @@ public sealed class MatchResultServiceIntegrationTests
     public MatchResultService MatchResults { get; }
     public MatchBeybladesService MatchBeyblades { get; }
     public TournamentQueryService Query { get; }
+    public TournamentEditService Edits { get; }
 
     private TournamentFixture(
         string directory,
@@ -269,7 +336,8 @@ public sealed class MatchResultServiceIntegrationTests
         long tournamentId,
         MatchResultService matchResults,
         MatchBeybladesService matchBeyblades,
-        TournamentQueryService query)
+        TournamentQueryService query,
+        TournamentEditService edits)
     {
       _directory = directory;
       _db = db;
@@ -278,6 +346,7 @@ public sealed class MatchResultServiceIntegrationTests
       MatchResults = matchResults;
       MatchBeyblades = matchBeyblades;
       Query = query;
+      Edits = edits;
     }
 
     public static async Task<TournamentFixture> CreateAsync(
@@ -332,10 +401,18 @@ public sealed class MatchResultServiceIntegrationTests
       var matchBeyblades = new MatchBeybladesService(db, query);
 
       return new TournamentFixture(
-          directory, db, loggerFactory, created.TournamentId, matchResults, matchBeyblades, query);
+          directory, db, loggerFactory, created.TournamentId, matchResults, matchBeyblades, query,
+          new TournamentEditService(db, query, progression, loggerFactory.CreateLogger<TournamentEditService>()));
     }
 
     public Task<SqliteConnection> OpenConnectionAsync() => _db.OpenConnectionAsync();
+
+    public async Task ExecuteAsync(string sql)
+    {
+      await using var connection = await _db.OpenConnectionAsync();
+      await using var command = new SqliteCommand(sql, connection);
+      await command.ExecuteNonQueryAsync();
+    }
 
     public async Task<List<OpeningMatch>> GetMatchesAsync(string stage, int roundNumber)
     {

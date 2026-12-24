@@ -82,6 +82,8 @@ public class DatabaseInitializer
                 player2_one_point_finishes INTEGER NOT NULL DEFAULT 0,
                 player1_beyblades TEXT NOT NULL DEFAULT '',
                 player2_beyblades TEXT NOT NULL DEFAULT '',
+                player1_played_by INTEGER NULL REFERENCES players(id),
+                player2_played_by INTEGER NULL REFERENCES players(id),
                 is_completed INTEGER NOT NULL DEFAULT 0,
                 completed_at TEXT NULL,
                 FOREIGN KEY (tournament_id) REFERENCES tournaments(id) ON DELETE CASCADE,
@@ -123,6 +125,7 @@ public class DatabaseInitializer
         await EnsurePlayerIsDisabledColumnAsync(connection, cancellationToken);
         await EnsurePlayerContactInfoColumnAsync(connection, cancellationToken);
         await EnsureMatchBeybladesColumnsAsync(connection, cancellationToken);
+        await EnsureMatchPlayedByColumnsAsync(connection, cancellationToken);
         await EnsureRestIntegrationSchemaAsync(connection, cancellationToken);
 
         _logger.LogInformation("SQLite tournament database initialized successfully.");
@@ -334,6 +337,31 @@ public class DatabaseInitializer
             {
                 await using var alterCmd = new SqliteCommand(
                     $"ALTER TABLE matches ADD COLUMN {column} TEXT NOT NULL DEFAULT '';",
+                    connection);
+                await alterCmd.ExecuteNonQueryAsync(cancellationToken);
+            }
+        }
+    }
+
+    /// <summary>Set only when a roster slot changes hands; see <c>PlayerStatistics</c>.</summary>
+    private static async Task EnsureMatchPlayedByColumnsAsync(
+        SqliteConnection connection,
+        CancellationToken cancellationToken)
+    {
+        var existingColumns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        await using (var infoCmd = new SqliteCommand("PRAGMA table_info(matches);", connection))
+        await using (var reader = await infoCmd.ExecuteReaderAsync(cancellationToken))
+        {
+            while (await reader.ReadAsync(cancellationToken))
+                existingColumns.Add(reader.GetString(reader.GetOrdinal("name")));
+        }
+
+        foreach (var column in new[] { "player1_played_by", "player2_played_by" })
+        {
+            if (!existingColumns.Contains(column))
+            {
+                await using var alterCmd = new SqliteCommand(
+                    $"ALTER TABLE matches ADD COLUMN {column} INTEGER NULL REFERENCES players(id);",
                     connection);
                 await alterCmd.ExecuteNonQueryAsync(cancellationToken);
             }

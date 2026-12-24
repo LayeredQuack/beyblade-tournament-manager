@@ -117,12 +117,8 @@ public sealed class RoundProgressionService
       return true;
     }
 
-    foreach (var match in generated.Where(match => match is { Player2EntryId: null, WinnerEntryId: not null }))
-    {
-      await MatchWriter.RevokeByeStatsAsync(connection, tx, match.WinnerEntryId!.Value, cancellationToken);
-    }
-
     await ProgressionStore.RemoveKnockoutRoundsAfterAsync(connection, tx, tournamentId, roundNumber, cancellationToken);
+    await PlayerStatistics.RecalculateAsync(connection, tx, tournamentId, cancellationToken);
 
     if (roundNumber > 0)
     {

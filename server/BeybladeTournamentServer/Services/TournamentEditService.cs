@@ -370,6 +370,9 @@ public sealed class TournamentEditService
         }
       }
 
+      await PlayerStatistics.KeepFinishedMatchesWithAsync(
+          connection, tx, request.EntryId, currentPlayerId, cancellationToken);
+
       await using (var swapCmd = new SqliteCommand(
           """
           UPDATE tournament_entries

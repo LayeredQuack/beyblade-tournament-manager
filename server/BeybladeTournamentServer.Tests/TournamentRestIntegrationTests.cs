@@ -314,6 +314,8 @@ public sealed class TournamentRestIntegrationTests
             }
             Assert.Contains("player1_beyblades", matchColumns);
             Assert.Contains("player2_beyblades", matchColumns);
+            Assert.Contains("player1_played_by", matchColumns);
+            Assert.Contains("player2_played_by", matchColumns);
 
             var entrantColumns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             await using (var entrantInfo = new SqliteCommand("PRAGMA table_info(tournament_rest_entrants);", verifyConnection))

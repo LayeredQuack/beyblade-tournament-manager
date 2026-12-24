@@ -97,7 +97,7 @@
       </div>
       @if (isOpen(match)) {
         <input type="number" inputmode="numeric" min="0" class="score-box" [attr.aria-label]="slot.player.displayName + ' score'"
-          [value]="side === 'A' ? draftFor(match).a.points : draftFor(match).b.points" [disabled]="isPending(match)"
+          [value]="pointsFor(match, side)" [disabled]="isPending(match)"
           (input)="typeScore(match, side, $any($event.target).value)" (focus)="$any($event.target).select()"
           (keydown.enter)="confirm(match)" />
         <app-point-buttons class="finishes" [compact]="true" [ariaLabel]="slot.player.displayName + ' finishes'"

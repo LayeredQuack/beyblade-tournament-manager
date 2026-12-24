@@ -6,7 +6,6 @@ import { TournamentService } from '../../../services/tournament-service';
 import { SwissDisplayComponent } from './swiss/swiss-display.component/swiss-display.component';
 import { TopCutComponent } from './top-cut.component/top-cut.component';
 import { TournamentStanding } from '../../../generated/socket-message';
-import { SwissMatchSaveEvent } from './swiss/swiss-row.component/swiss-row.component';
 import { ActiveTournamentSelectorComponent } from '../../shared/active-tournament-selector.component';
 import { sortTournamentStandings } from './standings.util';
 import { StageBannerComponent } from './stage-banner.component';
@@ -82,12 +81,5 @@ export class BracketComponent implements OnInit {
   protected onTournamentSelected(id: number | null): void {
     this.errorMessage.set(null);
     this.tournamentService.selectTournament(id);
-  }
-
-  protected onSaveSwissMatch(event: SwissMatchSaveEvent): void {
-    const tournamentId = this.tournament()?.tournament.id;
-    if (tournamentId === undefined) return;
-    this.errorMessage.set(null);
-    this.tournamentService.saveMatchResult({ tournamentId, ...event });
   }
 }

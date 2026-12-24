@@ -61,7 +61,7 @@ If the requested top-cut size is larger than the roster, both client and server 
 
 - Ties are rejected. Winner is the higher point total.
 - Optional 3/2/1-point finish counts must sum to that player's points when provided; they are standings tie-breakers.
-- Recording a result again applies deltas so a corrected score does not double-count.
+- Standings and career stats are recalculated from the match records after every change, so a corrected score cannot double-count.
 
 **Standings order:** not dropped → not eliminated → wins → 3-pt finishes → 2-pt finishes → 1-pt finishes → point differential → points given → seed.
 
@@ -75,24 +75,19 @@ All exchanges listed above are dispatched. Tournament mutations broadcast `tourn
 
 ```
 Browser  --HTTP-->  ASP.NET static files (Angular SPA in server/www/browser)
-Browser  --WS /ws-->  Program.cs
+Browser  --WS /ws-->  Realtime/SocketEndpoint
                         │
                         ▼
-                 TournamentStoreService
-                   ├─ TournamentQueryService
-                   ├─ TournamentLifecycleService
-                   ├─ MatchResultService
-                   ├─ MatchBeybladesService
-                   ├─ RoundProgressionService
-                   └─ TournamentEditService
+                 SocketMessageRouter   one change at a time, errors, broadcast, reply
+                   ├─ TournamentMessages ──► query / lifecycle / result / beyblades / progression / edit services
+                   ├─ PlayerMessages ──────► PlayerDirectoryService
+                   └─ RestTargetMessages
                         │
                         ▼
                  TournamentDbAccess  →  SQLite  beyblade.db
-
-                 PlayerDirectoryService  →  player create / update / list
 ```
 
-`Program.cs` is the composition root: it registers those services as singletons, runs `DatabaseInitializer` on startup, maps `/ws`, and serves the SPA. There is no MVC/API controller layer. `Endpoints/` is empty.
+`Program.cs` is the composition root: it registers those services as singletons, runs `DatabaseInitializer` on startup, maps `/ws` and the REST routes, and serves the SPA. There is no MVC/API controller layer.
 
 JSON contracts live in `server/BeybladeTournamentServer/SocketMessage/`. After each server build, `scripts/generate-socket-ts.mjs` rewrites them into `client/src/generated/socket-message/index.ts`. The client has no separate model folder.
 
@@ -106,12 +101,14 @@ bb_t_m/
 ├── server/
 │   ├── BeybladeStream.Contracts/     reusable REST DTOs and NuGet package
 │   ├── BeybladeTournamentServer/      runnable host
-│   │   ├── Program.cs                 /ws + static files
+│   │   ├── Program.cs                 startup and wiring
+│   │   ├── Realtime/                  /ws: routing, one handler per message, broadcasts
+│   │   ├── Hosting/                   static files, uploads, version
+│   │   ├── Integration/               REST endpoints and outbound updates
 │   │   ├── Data/                      SQLite schema
 │   │   ├── Services/                  persistence, pairing, scoring
 │   │   └── SocketMessage/             protocol source of truth
 │   └── www/                           Angular build output
-└── db/init.sql                        leftover MySQL sketch; not used at runtime
 ```
 
 ---
@@ -172,7 +169,7 @@ Tournament mutations broadcast `tournament-changed` snapshots to other connected
 
 ## Database structure
 
-Connection string: `ConnectionStrings:TournamentDb` (default `Data Source=beyblade.db`). The file is created next to the process working directory — typically `server/BeybladeTournamentServer/beyblade.db`. Schema is applied by `DatabaseInitializer` on startup (`CREATE TABLE IF NOT EXISTS` plus additive `ALTER TABLE` for older files). `db/init.sql` is unused MySQL.
+Connection string: `ConnectionStrings:TournamentDb` (default `Data Source=beyblade.db`). The file is created next to the process working directory — typically `server/BeybladeTournamentServer/beyblade.db`. Schema is applied by `DatabaseInitializer` on startup (`CREATE TABLE IF NOT EXISTS` plus additive `ALTER TABLE` for older files).
 
 Foreign keys are enabled (`PRAGMA foreign_keys = ON`) on every connection.
 

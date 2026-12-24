@@ -1,39 +1,29 @@
 import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { TournamentMatch, TournamentStanding } from '../../../../generated/socket-message';
 import { TournamentService } from '../../../../services/tournament-service';
 import { PlayerAvatarComponent } from '../../../shared/player-avatar.component';
 import { PlayerBeybladesComponent } from '../../../shared/player-beyblades/player-beyblades.component';
 import { FinishPointValue, PointButtonsComponent } from '../../../shared/point-buttons.component';
-import { EMPTY_SCORE, reconciled, ScoreDraft, withFinish, withTypedPoints } from '../scoring.util';
+import { ScoreEntry } from '../score-entry';
 import {
   BracketMatch,
   buildEmptyBracket,
   clampTopCutSize,
   hydrateBracketFromMatches,
   nextPowerOfTwo,
+  playerNumber,
   seedPlayersIntoBracket,
-  toBackendScoreOrder,
+  Side,
 } from './bracket.util';
 import { extractPlayers } from './player.adapter';
 
-type Side = 'A' | 'B';
 type ViewMode = 'bracket' | 'table';
 
-interface MatchDraft {
-  a: ScoreDraft;
-  b: ScoreDraft;
-}
-
-/** Without an entry, a match shows its saved result. Keyed by server match id. */
-interface MatchEntry {
-  draft: MatchDraft;
+interface OpenEntry {
+  score: ScoreEntry;
   /** Reopened to correct a result that was already saved. */
   correcting: boolean;
-  /** Score sent to the server and not yet confirmed, in the server's player order. */
-  submitted: { player1Points: number; player2Points: number } | null;
-  error: string | null;
 }
 
 @Component({
@@ -52,7 +42,8 @@ export class TopCutComponent {
   readonly readOnly = input<boolean>(false);
 
   readonly viewMode = signal<ViewMode>('bracket');
-  private readonly entries = signal<ReadonlyMap<number, MatchEntry>>(new Map());
+  /** Scores being entered, by server match id. A match without one shows its saved result. */
+  private readonly entries = signal<ReadonlyMap<number, OpenEntry>>(new Map());
 
   readonly players = computed(() => extractPlayers(this.matches() ?? [], this.standings() ?? []));
 
@@ -85,24 +76,15 @@ export class TopCutComponent {
   });
 
   constructor() {
-    // Unsaved scores survive other people's updates. An entry goes away only when the
-    // server's copy shows the submitted score, or the match no longer exists.
+    // Unsaved scores survive other people's updates, unless the match is gone or someone
+    // else has already recorded its result.
     effect(() => {
       const byId = new Map(this.matches().map((match) => [match.id, match]));
       untracked(() => this.entries.update((entries) => new Map([...entries].filter(([id, entry]) => {
         const match = byId.get(id);
         if (!match || match.player2 === null) return false;
-        const confirmed = entry.submitted !== null && match.isCompleted &&
-          match.player1Points === entry.submitted.player1Points &&
-          match.player2Points === entry.submitted.player2Points;
-        const overtaken = match.isCompleted && !entry.correcting && entry.submitted === null;
-        return !confirmed && !overtaken;
+        return !match.isCompleted || entry.correcting || entry.score.saving();
       }))));
-    });
-
-    this.tournamentService.errors$.pipe(takeUntilDestroyed()).subscribe((message) => {
-      this.entries.update((entries) => new Map([...entries].map(([id, entry]) =>
-        [id, entry.submitted ? { ...entry, submitted: null, error: message } : entry])));
     });
   }
 
@@ -110,19 +92,19 @@ export class TopCutComponent {
     this.viewMode.set(mode);
   }
 
-  draftFor(match: BracketMatch): MatchDraft {
-    return this.entryFor(match)?.draft ?? {
-      a: { ...EMPTY_SCORE, points: match.slotA.score ?? 0 },
-      b: { ...EMPTY_SCORE, points: match.slotB.score ?? 0 },
-    };
+  pointsFor(match: BracketMatch, side: Side): number {
+    const player = playerNumber(match, side);
+    const score = this.entryFor(match)?.score;
+    if (score && player) return score.points(player);
+    return (side === 'A' ? match.slotA : match.slotB).score ?? 0;
   }
 
   errorFor(match: BracketMatch): string | null {
-    return this.entryFor(match)?.error ?? null;
+    return this.entryFor(match)?.score.error() ?? null;
   }
 
   isPending(match: BracketMatch): boolean {
-    return Boolean(this.entryFor(match)?.submitted);
+    return this.entryFor(match)?.score.saving() ?? false;
   }
 
   isCorrecting(match: BracketMatch): boolean {
@@ -133,7 +115,7 @@ export class TopCutComponent {
   isOpen(match: BracketMatch): boolean {
     return !this.readOnly() && match.backendMatchId !== null &&
       (!match.locked || this.isCorrecting(match)) &&
-      Boolean(match.slotA.player && match.slotB.player) &&
+      playerNumber(match, 'A') !== null && playerNumber(match, 'B') !== null &&
       !match.slotA.isBye && !match.slotB.isBye;
   }
 
@@ -142,101 +124,63 @@ export class TopCutComponent {
       match.backendPlayer2EntryId !== null;
   }
 
-  isTied(match: BracketMatch): boolean {
-    const { a, b } = this.draftFor(match);
-    return a.points === b.points;
-  }
-
   canConfirm(match: BracketMatch): boolean {
-    return this.isOpen(match) && !this.isPending(match) && !this.isTied(match);
+    return this.isOpen(match) && !this.isPending(match) && this.leader(match) !== null;
   }
 
   /** The side that won, or that is ahead in the score being entered. */
   leader(match: BracketMatch): Side | null {
     if (this.isOpen(match)) {
-      const { a, b } = this.draftFor(match);
-      return a.points === b.points ? null : a.points > b.points ? 'A' : 'B';
+      const lead = this.pointsFor(match, 'A') - this.pointsFor(match, 'B');
+      return lead === 0 ? null : lead > 0 ? 'A' : 'B';
     }
     return match.slotA.isWinner ? 'A' : match.slotB.isWinner ? 'B' : null;
   }
 
   addFinish(match: BracketMatch, side: Side, points: FinishPointValue): void {
-    this.updateSide(match, side, (draft) => withFinish(draft, points));
+    this.scoreFor(match)?.addFinish(playerNumber(match, side)!, points);
   }
 
   typeScore(match: BracketMatch, side: Side, value: string): void {
-    this.updateSide(match, side, (draft) => withTypedPoints(draft, value));
+    this.scoreFor(match)?.type(playerNumber(match, side)!, value);
   }
 
   resetSide(match: BracketMatch, side: Side): void {
-    this.updateSide(match, side, () => EMPTY_SCORE);
+    this.scoreFor(match)?.reset(playerNumber(match, side)!);
   }
 
   startCorrection(match: BracketMatch): void {
-    if (this.canCorrect(match)) {
-      this.setEntry(match, { draft: this.draftFor(match), correcting: true, submitted: null, error: null });
-    }
+    if (this.canCorrect(match)) this.openEntry(match, true);
   }
 
   cancelCorrection(match: BracketMatch): void {
-    this.entries.update((entries) => {
-      const next = new Map(entries);
-      if (match.backendMatchId !== null) next.delete(match.backendMatchId);
-      return next;
-    });
+    this.closeEntry(match.backendMatchId);
   }
 
-  confirm(match: BracketMatch): void {
-    const matchId = match.backendMatchId;
-    if (matchId === null || !this.canConfirm(match)) return;
-
-    const draft = this.draftFor(match);
-    const a = reconciled(draft.a);
-    const b = reconciled(draft.b);
-    const correcting = this.isCorrecting(match);
-    const tournamentId = this.matches()[0].tournamentId;
-
-    let points: { player1Points: number; player2Points: number };
-    try {
-      points = toBackendScoreOrder(match, a.points, b.points);
-    } catch {
-      this.setEntry(match, { draft, correcting, submitted: null, error: 'This match changed. Check the players and try again.' });
-      return;
-    }
-
-    const [one, two] = match.slotA.player?.entryId === match.backendPlayer1EntryId ? [a, b] : [b, a];
-    // Record the submission first: an offline error arrives synchronously.
-    this.setEntry(match, { draft, correcting, submitted: points, error: null });
-    this.tournamentService.saveMatchResult({
-      tournamentId,
-      matchId,
-      ...points,
-      player1ThreePointFinishes: one.three,
-      player1TwoPointFinishes: one.two,
-      player1OnePointFinishes: one.one,
-      player2ThreePointFinishes: two.three,
-      player2TwoPointFinishes: two.two,
-      player2OnePointFinishes: two.one,
-    });
+  async confirm(match: BracketMatch): Promise<void> {
+    if (!this.canConfirm(match)) return;
+    if (await this.scoreFor(match)?.save()) this.closeEntry(match.backendMatchId);
   }
 
-  private entryFor(match: BracketMatch): MatchEntry | undefined {
+  private entryFor(match: BracketMatch): OpenEntry | undefined {
     return match.backendMatchId === null ? undefined : this.entries().get(match.backendMatchId);
   }
 
-  private setEntry(match: BracketMatch, entry: MatchEntry): void {
-    const id = match.backendMatchId;
-    if (id !== null) this.entries.update((entries) => new Map(entries).set(id, entry));
+  /** The score being entered, started on first use. Nothing if this match cannot be scored now. */
+  private scoreFor(match: BracketMatch): ScoreEntry | undefined {
+    if (!this.isOpen(match)) return undefined;
+    return (this.entryFor(match) ?? this.openEntry(match, false))?.score;
   }
 
-  private updateSide(match: BracketMatch, side: Side, change: (draft: ScoreDraft) => ScoreDraft): void {
-    if (!this.isOpen(match) || this.isPending(match)) return;
-    const { a, b } = this.draftFor(match);
-    this.setEntry(match, {
-      draft: side === 'A' ? { a: change(a), b } : { a, b: change(b) },
-      correcting: this.isCorrecting(match),
-      submitted: null,
-      error: null,
-    });
+  private openEntry(match: BracketMatch, correcting: boolean): OpenEntry | undefined {
+    const saved = this.matches().find((item) => item.id === match.backendMatchId);
+    if (!saved) return undefined;
+    const entry = { score: new ScoreEntry(this.tournamentService, saved), correcting };
+    this.entries.update((entries) => new Map(entries).set(saved.id, entry));
+    return entry;
+  }
+
+  private closeEntry(id: number | null): void {
+    this.entries.update((entries) => new Map([...entries].filter(([key]) => key !== id)));
   }
 }

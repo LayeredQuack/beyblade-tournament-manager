@@ -9,6 +9,7 @@ import {
 } from '../../../generated/socket-message';
 import { CreateDraftService, RosterDraftPlayer } from '../../../services/create-draft.service';
 import { PlayerService } from '../../../services/player-service';
+import { CommandResult } from '../../../services/socket-command.service';
 import { TournamentService } from '../../../services/tournament-service';
 import { validatePlayerList } from '../../../utils/username-validation';
 import {
@@ -175,28 +176,9 @@ export class ManageTournamentComponent implements OnInit {
   });
 
   constructor() {
-    this.tournamentService.tournamentCreated$
-      .pipe(takeUntilDestroyed())
-      .subscribe(({ tournament }) => {
-        const startedHere = this.isCreate() && this.isSubmitting();
-        this.isSubmitting.set(false);
-        if (startedHere) {
-          this.createDraft.clear();
-          this.restoreDraft();
-          void this.router.navigateByUrl('/bracket');
-        }
-        this.statusMessage.set(
-          `Started "${tournament.name}" (#${tournament.id}) with ${tournament.playerCount} players.`
-        );
-        this.tournamentService.requestActiveTournaments();
-      });
-
     this.tournamentService.errors$
       .pipe(takeUntilDestroyed())
-      .subscribe((message) => {
-        this.isSubmitting.set(false);
-        this.errorMessage.set(message);
-      });
+      .subscribe((message) => this.errorMessage.set(message));
 
     // Leaving to register a late blader must not lose the roster picked so far.
     effect(() => {
@@ -208,10 +190,6 @@ export class ManageTournamentComponent implements OnInit {
         players: this.players(),
       };
       if (untracked(this.isCreate)) this.createDraft.save(draft);
-    });
-
-    effect(() => {
-      if (!this.isConnected()) this.isSubmitting.set(false);
     });
 
     effect(() => {
@@ -325,7 +303,7 @@ export class ManageTournamentComponent implements OnInit {
     }
   }
 
-  protected startTournament(): void {
+  protected async startTournament(): Promise<void> {
     if (!this.canStart()) {
       this.errorMessage.set(
         'Check tournament settings, add at least 2 players, and ensure /ws is connected.'
@@ -339,11 +317,7 @@ export class ManageTournamentComponent implements OnInit {
       return;
     }
 
-    this.isSubmitting.set(true);
-    this.errorMessage.set(null);
-    this.statusMessage.set(null);
-
-    const sent = this.tournamentService.startTournament({
+    const started = await this.submit(this.tournamentService.startTournament({
       name: this.tournamentName(),
       swissRoundsTotal: this.swissRounds(),
       topCutSize: this.topCutSize(),
@@ -352,65 +326,45 @@ export class ManageTournamentComponent implements OnInit {
         username: p.username,
         displayName: p.displayName,
       })),
-    });
+    }));
+    if (!started) return;
 
-    if (!sent) {
-      this.isSubmitting.set(false);
-      return;
-    }
-
-    this.swissRounds.set(sent.swissRoundsTotal);
-    this.topCutSize.set(sent.topCutSize);
+    this.createDraft.clear();
+    this.restoreDraft();
+    await this.router.navigateByUrl('/bracket');
   }
 
-  protected saveTournament(): void {
+  protected async saveTournament(): Promise<void> {
     const tournamentId = this.selectedTournamentId();
     if (!this.canSave() || tournamentId === null) {
       this.errorMessage.set('Select an active tournament and check the format settings.');
       return;
     }
 
-    this.isSubmitting.set(true);
-    this.errorMessage.set(null);
-    this.statusMessage.set(null);
-
-    const sent = this.tournamentService.updateTournament({
+    const saved = await this.submit(this.tournamentService.updateTournament({
       tournamentId,
       name: this.tournamentName(),
       swissRoundsTotal: this.swissRounds(),
       topCutSize: this.topCutSize(),
       includeThirdPlaceMatch: this.includeThirdPlaceMatch(),
-    });
-
-    if (!sent) {
-      this.isSubmitting.set(false);
-      return;
-    }
-
-    this.statusMessage.set('Saving tournament settings…');
+    }));
+    if (saved) this.statusMessage.set('Tournament settings saved.');
   }
 
-  protected dropPlayer(player: TournamentPlayer): void {
+  protected async dropPlayer(player: TournamentPlayer): Promise<void> {
     const tournamentId = this.selectedTournamentId();
     if (tournamentId === null || player.isDropped) {
       return;
     }
 
-    this.isSubmitting.set(true);
-    this.errorMessage.set(null);
-    this.statusMessage.set(null);
     this.swapEntryId.set(null);
     this.dropEntryId.set(null);
 
-    const sent = this.tournamentService.dropTournamentPlayer(tournamentId, player.entryId);
-    if (!sent) {
-      this.isSubmitting.set(false);
-      return;
+    if (await this.submit(this.tournamentService.dropTournamentPlayer(tournamentId, player.entryId))) {
+      this.statusMessage.set(
+        `Dropped ${player.displayName}. If they had an unfinished match, the opponent received a bye.`
+      );
     }
-
-    this.statusMessage.set(
-      `Dropping ${player.displayName}. If they have an unfinished match, the opponent receives a bye.`
-    );
   }
 
   protected beginSwap(player: TournamentPlayer): void {
@@ -432,7 +386,7 @@ export class ManageTournamentComponent implements OnInit {
     this.swapCandidate.set(candidate);
   }
 
-  protected confirmSwap(player: TournamentPlayer): void {
+  protected async confirmSwap(player: TournamentPlayer): Promise<void> {
     const tournamentId = this.selectedTournamentId();
     const replacement = this.swapCandidate();
     if (tournamentId === null || replacement === null) {
@@ -440,24 +394,27 @@ export class ManageTournamentComponent implements OnInit {
       return;
     }
 
-    this.isSubmitting.set(true);
-    this.errorMessage.set(null);
-    this.statusMessage.set(null);
-
-    const sent = this.tournamentService.swapTournamentPlayer({
+    const swapped = await this.submit(this.tournamentService.swapTournamentPlayer({
       tournamentId,
       entryId: player.entryId,
       username: replacement.username,
       displayName: replacement.displayName,
-    });
+    }));
+    if (!swapped) return;
 
-    if (!sent) {
-      this.isSubmitting.set(false);
-      return;
-    }
-
-    this.statusMessage.set(`Swapping ${player.displayName} for ${replacement.displayName}…`);
+    this.statusMessage.set(`Swapped ${player.displayName} for ${replacement.displayName}.`);
     this.cancelSwap();
+  }
+
+  /** Locks the form while a change is saved. Returns whether it worked, showing the reason if not. */
+  private async submit(change: Promise<CommandResult>): Promise<boolean> {
+    this.isSubmitting.set(true);
+    this.errorMessage.set(null);
+    this.statusMessage.set(null);
+    const result = await change;
+    this.isSubmitting.set(false);
+    if (!result.ok) this.errorMessage.set(result.message);
+    return result.ok;
   }
 
   private applySnapshot(snap: TournamentSnapshot | null): void {
@@ -470,7 +427,6 @@ export class ManageTournamentComponent implements OnInit {
     this.swissRounds.set(info.swissRoundsTotal);
     this.topCutSize.set(info.topCutSize);
     this.includeThirdPlaceMatch.set(Boolean(info.includeThirdPlaceMatch));
-    this.isSubmitting.set(false);
   }
 
   private restoreDraft(): void {

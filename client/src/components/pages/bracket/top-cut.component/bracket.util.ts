@@ -1,4 +1,7 @@
 import type { TournamentMatch } from '../../../../generated/socket-message';
+
+export type Side = 'A' | 'B';
+
 export interface BracketPlayer {
   id: string;
   entryId: number;
@@ -326,31 +329,12 @@ export function hydrateBracketFromMatches(state: BracketState, matches: Tourname
   return state;
 }
 
-/** Converts visible slot scores into the persisted backend player1/player2 order. */
-export function toBackendScoreOrder(
-  match: BracketMatch,
-  scoreA: number,
-  scoreB: number,
-): { player1Points: number; player2Points: number } {
-  if (match.backendPlayer1EntryId === null || match.backendPlayer2EntryId === null) {
-    throw new Error(`Bracket match ${match.id} is missing its persisted participant order.`);
-  }
-
-  if (
-    match.slotA.player?.entryId === match.backendPlayer1EntryId &&
-    match.slotB.player?.entryId === match.backendPlayer2EntryId
-  ) {
-    return { player1Points: scoreA, player2Points: scoreB };
-  }
-  if (
-    match.slotA.player?.entryId === match.backendPlayer2EntryId &&
-    match.slotB.player?.entryId === match.backendPlayer1EntryId
-  ) {
-    return { player1Points: scoreB, player2Points: scoreA };
-  }
-
-  // A stale/mismatched slot must not silently reverse a persisted result.
-  throw new Error(`Bracket match ${match.id} no longer matches its persisted participants.`);
+/** Which of the server's two players is shown on this side, or null if neither is. */
+export function playerNumber(match: BracketMatch, side: Side): 1 | 2 | null {
+  const entryId = (side === 'A' ? match.slotA : match.slotB).player?.entryId;
+  if (entryId === undefined) return null;
+  if (entryId === match.backendPlayer1EntryId) return 1;
+  return entryId === match.backendPlayer2EntryId ? 2 : null;
 }
 
 function applyByes(state: BracketState): BracketState {

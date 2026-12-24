@@ -1,6 +1,7 @@
 import { DestroyRef, Injectable, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Subject } from 'rxjs';
+import { CommandResult, failed, SocketCommandService } from './socket-command.service';
 import { ConnectionStatus, WebSocketService } from './web-socket.service';
 import { validatePlayerName, validateUsername } from '../utils/username-validation';
 import {
@@ -28,6 +29,7 @@ export interface UpdatePlayerInput {
 })
 export class PlayerService {
   private readonly ws = inject(WebSocketService);
+  private readonly commands = inject(SocketCommandService);
   private readonly destroyRef = inject(DestroyRef);
 
   private readonly errorSubject = new Subject<string>();
@@ -39,6 +41,7 @@ export class PlayerService {
   private requestedIsDisabled: boolean | null = false;
   readonly connectionStatus = signal<ConnectionStatus>('disconnected');
 
+  /** Problems with loading. A failed save is reported to whoever asked for it instead. */
   readonly errors$ = this.errorSubject.asObservable();
   readonly playerUpdated$ = this.updatedSubject.asObservable();
   readonly playerCreated$ = this.createdSubject.asObservable();
@@ -74,16 +77,14 @@ export class PlayerService {
     this.sendEnvelope(SocketMessageTypes.getPlayers, payload);
   }
 
-  updatePlayer(input: UpdatePlayerInput): boolean {
+  async updatePlayer(input: UpdatePlayerInput): Promise<CommandResult> {
     if (input.playerId <= 0) {
-      this.errorSubject.next('Select a player to update.');
-      return false;
+      return failed('Select a player to update.');
     }
 
     const displayCheck = validatePlayerName(input.displayName);
     if (!displayCheck.valid) {
-      this.errorSubject.next(displayCheck.error ?? 'Please enter a valid display name.');
-      return false;
+      return failed(displayCheck.error ?? 'Please enter a valid display name.');
     }
 
     const payload: UpdatePlayerRequestPayload = {
@@ -92,32 +93,30 @@ export class PlayerService {
       profilePictureUrl: input.profilePictureUrl,
       contactInfo: input.contactInfo.trim() || null,
     };
-    return this.sendCommand(SocketMessageTypes.updatePlayer, payload);
+    return this.commands.send(SocketMessageTypes.updatePlayer, payload);
   }
 
-  setPlayerDisabled(playerId: number, isDisabled: boolean): boolean {
-    if (playerId <= 0) return false;
+  async setPlayerDisabled(playerId: number, isDisabled: boolean): Promise<CommandResult> {
+    if (playerId <= 0) return failed('Select a player to update.');
     const payload: SetPlayerDisabledRequestPayload = { playerId, isDisabled };
-    return this.sendCommand(SocketMessageTypes.setPlayerDisabled, payload);
+    return this.commands.send(SocketMessageTypes.setPlayerDisabled, payload);
   }
 
-  createPlayer(
+  async createPlayer(
     username: string,
     displayName: string,
     profilePictureUrl: string | null = null,
     contactInfo = ''
-  ): boolean {
+  ): Promise<CommandResult> {
     const userCheck = validateUsername(username);
     if (!userCheck.valid) {
-      this.errorSubject.next(userCheck.error ?? 'Please enter a valid username.');
-      return false;
+      return failed(userCheck.error ?? 'Please enter a valid username.');
     }
 
     const rawDisplay = (displayName ?? '').trim();
     const displayCheck = validatePlayerName(rawDisplay || userCheck.value);
     if (!displayCheck.valid) {
-      this.errorSubject.next(displayCheck.error ?? 'Please enter a valid display name.');
-      return false;
+      return failed(displayCheck.error ?? 'Please enter a valid display name.');
     }
 
     const payload: CreatePlayerRequestPayload = {
@@ -126,13 +125,7 @@ export class PlayerService {
       profilePictureUrl,
       contactInfo: contactInfo.trim() || null,
     };
-    return this.sendCommand(SocketMessageTypes.createPlayer, payload);
-  }
-
-  private sendCommand<TPayload>(type: string, payload: TPayload): boolean {
-    if (this.sendEnvelope(type, payload)) return true;
-    this.errorSubject.next('Not connected to the tournament server, so nothing was saved. Try again once reconnected.');
-    return false;
+    return this.commands.send(SocketMessageTypes.createPlayer, payload);
   }
 
   private sendEnvelope<TPayload>(type: string, payload: TPayload): boolean {
@@ -194,6 +187,7 @@ export class PlayerService {
         }
 
         case SocketMessageTypes.error: {
+          if (envelope.requestId) return;
           const err = envelope.payload as SocketErrorResponsePayload | undefined;
           if (err?.message) {
             this.errorSubject.next(err.message);

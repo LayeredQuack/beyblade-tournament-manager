@@ -1,37 +1,37 @@
-<article class="battle" [class.editing]="isEditing()" [class.done]="match().isCompleted" [class.bye]="isBye()"
+<article class="battle" [class.editing]="entry()" [class.done]="match().isCompleted" [class.bye]="isBye()"
   [attr.aria-label]="player1Name() + ' versus ' + player2Name()">
-  <div class="corner blue" [class.winner]="leader() === 1" [class.loser]="!isEditing() && leader() === 2">
+  <div class="corner blue" [class.winner]="leader() === 1" [class.loser]="!entry() && leader() === 2">
     <app-player-avatar [url]="match().player1.profilePictureUrl" [name]="player1Name()" />
     <div class="who">
       <app-player-beyblades class="blader" [playerName]="player1Name()" [tournamentId]="match().tournamentId"
         [matchId]="match().id" [entryId]="match().player1.entryId" [beyblades]="match().player1Beyblades"
         [readOnly]="readOnly()" />
-      @if (!isEditing() && leader() === 1) { <span class="won">{{ isBye() ? 'Bye' : 'Winner' }}</span> }
+      @if (!entry() && leader() === 1) { <span class="won">{{ isBye() ? 'Bye' : 'Winner' }}</span> }
     </div>
-    @if (isEditing()) {
-      <app-point-buttons class="finishes" [ariaLabel]="player1Name() + ' finishes'" [disabled]="isSaving()"
-        [resetTitle]="'Reset ' + player1Name() + ' score'" (addPoints)="addFinish(1, $event)" (resetPoints)="resetPlayer(1)" />
+    @if (entry(); as entry) {
+      <app-point-buttons class="finishes" [ariaLabel]="player1Name() + ' finishes'" [disabled]="entry.saving()"
+        [resetTitle]="'Reset ' + player1Name() + ' score'" (addPoints)="entry.addFinish(1, $event)" (resetPoints)="entry.reset(1)" />
     }
   </div>
 
   <div class="centre">
     @if (isBye()) {
       <span class="versus">Bye</span>
-    } @else if (isEditing()) {
+    } @else if (entry(); as entry) {
       <div class="entry">
         <input type="number" inputmode="numeric" min="0" class="score-box" [attr.aria-label]="player1Name() + ' score'"
-          [value]="draft1().points" [disabled]="isSaving()" (input)="typeScore(1, $event)" (focus)="$any($event.target).select()"
-          (keydown.enter)="onSave()" />
+          [value]="entry.points(1)" [disabled]="entry.saving()" (input)="entry.type(1, $any($event.target).value)" (focus)="$any($event.target).select()"
+          (keydown.enter)="save(entry)" />
         <span aria-hidden="true">–</span>
         <input type="number" inputmode="numeric" min="0" class="score-box" [attr.aria-label]="player2Name() + ' score'"
-          [value]="draft2().points" [disabled]="isSaving()" (input)="typeScore(2, $event)" (focus)="$any($event.target).select()"
-          (keydown.enter)="onSave()" />
+          [value]="entry.points(2)" [disabled]="entry.saving()" (input)="entry.type(2, $any($event.target).value)" (focus)="$any($event.target).select()"
+          (keydown.enter)="save(entry)" />
       </div>
       <div class="actions">
-        <button type="button" class="btn btn-primary" [disabled]="isTied() || isSaving()" (click)="onSave()">
-          {{ isSaving() ? 'Saving…' : 'Save result' }}
+        <button type="button" class="btn btn-primary" [disabled]="entry.leader() === null || entry.saving()" (click)="save(entry)">
+          {{ entry.saving() ? 'Saving…' : 'Save result' }}
         </button>
-        <button type="button" class="btn btn-outline-secondary" (click)="onCancel()">Cancel</button>
+        <button type="button" class="btn btn-outline-secondary" (click)="cancel()">Cancel</button>
       </div>
     } @else if (match().isCompleted) {
       <span class="score">{{ match().player1Points ?? 0 }}<i aria-hidden="true">–</i>{{ match().player2Points ?? 0 }}</span>
@@ -48,22 +48,22 @@
     }
   </div>
 
-  <div class="corner red" [class.winner]="leader() === 2" [class.loser]="!isEditing() && leader() === 1">
+  <div class="corner red" [class.winner]="leader() === 2" [class.loser]="!entry() && leader() === 1">
     @if (match().player2; as player2) {
       <app-player-avatar [url]="player2.profilePictureUrl" [name]="player2Name()" />
       <div class="who">
         <app-player-beyblades class="blader" [playerName]="player2Name()" [tournamentId]="match().tournamentId"
           [matchId]="match().id" [entryId]="player2.entryId" [beyblades]="match().player2Beyblades" [readOnly]="readOnly()" />
-        @if (!isEditing() && leader() === 2) { <span class="won">Winner</span> }
+        @if (!entry() && leader() === 2) { <span class="won">Winner</span> }
       </div>
-      @if (isEditing()) {
-        <app-point-buttons class="finishes" [ariaLabel]="player2Name() + ' finishes'" [disabled]="isSaving()"
-          [resetTitle]="'Reset ' + player2Name() + ' score'" (addPoints)="addFinish(2, $event)" (resetPoints)="resetPlayer(2)" />
+      @if (entry(); as entry) {
+        <app-point-buttons class="finishes" [ariaLabel]="player2Name() + ' finishes'" [disabled]="entry.saving()"
+          [resetTitle]="'Reset ' + player2Name() + ' score'" (addPoints)="entry.addFinish(2, $event)" (resetPoints)="entry.reset(2)" />
       }
     } @else {
       <span class="no-opponent">No opponent this round</span>
     }
   </div>
 
-  @if (errorMessage(); as error) { <p class="problem" role="alert">{{ error }}</p> }
+  @if (entry()?.error(); as error) { <p class="problem" role="alert">{{ error }}</p> }
 </article>

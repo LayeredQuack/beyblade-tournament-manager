@@ -1,6 +1,7 @@
 import { DestroyRef, Injectable, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Subject } from 'rxjs';
+import { CommandResult, failed, SocketCommandService } from './socket-command.service';
 import { ConnectionStatus, WebSocketService } from './web-socket.service';
 import {
   validatePlayerList,
@@ -71,7 +72,6 @@ export interface SaveMatchResultInput {
   player2ThreePointFinishes?: number;
   player2TwoPointFinishes?: number;
   player2OnePointFinishes?: number;
-  winnerEntryId?: number | null;
 }
 
 export interface UpdateMatchBeybladesInput {
@@ -81,13 +81,12 @@ export interface UpdateMatchBeybladesInput {
   beyblades: string;
 }
 
-const REPLY_TIMEOUT_MS = 8000;
-
 @Injectable({
   providedIn: 'root',
 })
 export class TournamentService {
   private readonly ws = inject(WebSocketService);
+  private readonly commands = inject(SocketCommandService);
   private readonly destroyRef = inject(DestroyRef);
 
   private readonly createdSubject = new Subject<TournamentCreatedEvent>();
@@ -102,9 +101,8 @@ export class TournamentService {
   readonly selectedHistoricalTournamentId = signal<number | null>(null);
   readonly connectionStatus = signal<ConnectionStatus>('disconnected');
 
-  private replyTimer: ReturnType<typeof setTimeout> | null = null;
-
   readonly tournamentCreated$ = this.createdSubject.asObservable();
+  /** Problems with loading. A failed save is reported to whoever asked for it instead. */
   readonly errors$ = this.errorSubject.asObservable();
 
   constructor() {
@@ -112,10 +110,6 @@ export class TournamentService {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((status) => {
         this.connectionStatus.set(status);
-        if (status !== 'connected' && this.replyTimer) {
-          this.clearReplyTimer();
-          this.errorSubject.next('Connection lost while saving. Check the result once the app reconnects.');
-        }
         if (status === 'connected') {
           this.requestActiveTournaments();
           const selectedId = this.selectedTournamentId();
@@ -132,8 +126,6 @@ export class TournamentService {
     this.ws.messages$
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((raw) => this.handleSocketMessage(raw));
-
-    this.destroyRef.onDestroy(() => this.clearReplyTimer());
   }
 
   connect(): void {
@@ -197,17 +189,15 @@ export class TournamentService {
     }
   }
 
-  startTournament(input: StartTournamentInput): StartTournamentRequestPayload | null {
+  async startTournament(input: StartTournamentInput): Promise<CommandResult> {
     const cleanName = input.name.trim();
     if (!cleanName) {
-      this.errorSubject.next('Tournament name cannot be empty.');
-      return null;
+      return failed('Tournament name cannot be empty.');
     }
 
     const listError = validatePlayerList(input.players);
     if (listError) {
-      this.errorSubject.next(listError);
-      return null;
+      return failed(listError);
     }
 
     const normalizedPlayers: { username: string; displayName: string }[] = [];
@@ -217,24 +207,21 @@ export class TournamentService {
       const rawPlayer = input.players[i];
       const userCheck = validatePlayerName(rawPlayer.username);
       if (!userCheck.valid) {
-        this.errorSubject.next(`Player ${i + 1} username: ${userCheck.error ?? 'Invalid username.'}`);
-        return null;
+        return failed(`Player ${i + 1} username: ${userCheck.error ?? 'Invalid username.'}`);
       }
 
       const cleanUsername = userCheck.value.toLowerCase();
       if (seenUsernames.has(cleanUsername)) {
-        this.errorSubject.next(`Duplicate player username "${cleanUsername}".`);
-        return null;
+        return failed(`Duplicate player username "${cleanUsername}".`);
       }
       seenUsernames.add(cleanUsername);
 
       const rawDisplay = (rawPlayer.displayName ?? '').trim();
       const displayCheck = validatePlayerName(rawDisplay || cleanUsername);
       if (!displayCheck.valid) {
-        this.errorSubject.next(
+        return failed(
           `Player ${i + 1} display name: ${displayCheck.error ?? 'Invalid display name.'}`
         );
-        return null;
       }
 
       normalizedPlayers.push({
@@ -244,8 +231,7 @@ export class TournamentService {
     }
 
     if (normalizedPlayers.length < 2) {
-      this.errorSubject.next('Add at least 2 valid players to start a tournament.');
-      return null;
+      return failed('Add at least 2 valid players to start a tournament.');
     }
 
     const playerCount = normalizedPlayers.length;
@@ -265,19 +251,17 @@ export class TournamentService {
       includeThirdPlaceMatch: Boolean(input.includeThirdPlaceMatch),
     };
 
-    return this.sendCommand(SocketMessageTypes.startTournament, payload) ? payload : null;
+    return this.commands.send(SocketMessageTypes.startTournament, payload);
   }
 
-  updateTournament(input: UpdateTournamentInput): boolean {
+  async updateTournament(input: UpdateTournamentInput): Promise<CommandResult> {
     const cleanName = input.name.trim();
     if (!cleanName) {
-      this.errorSubject.next('Tournament name cannot be empty.');
-      return false;
+      return failed('Tournament name cannot be empty.');
     }
 
     if (input.tournamentId <= 0) {
-      this.errorSubject.next('Select an active tournament to edit.');
-      return false;
+      return failed('Select an active tournament to edit.');
     }
 
     const payload: UpdateTournamentRequestPayload = {
@@ -288,35 +272,32 @@ export class TournamentService {
       includeThirdPlaceMatch: Boolean(input.includeThirdPlaceMatch),
     };
 
-    return this.sendCommand(SocketMessageTypes.updateTournament, payload);
+    return this.commands.send(SocketMessageTypes.updateTournament, payload);
   }
 
-  dropTournamentPlayer(tournamentId: number, entryId: number): boolean {
+  async dropTournamentPlayer(tournamentId: number, entryId: number): Promise<CommandResult> {
     if (tournamentId <= 0 || entryId <= 0) {
-      this.errorSubject.next('Select a player in an active tournament to drop.');
-      return false;
+      return failed('Select a player in an active tournament to drop.');
     }
 
     const payload: DropTournamentPlayerRequestPayload = {
       tournamentId,
       entryId,
     };
-    return this.sendCommand(SocketMessageTypes.dropTournamentPlayer, payload);
+    return this.commands.send(SocketMessageTypes.dropTournamentPlayer, payload);
   }
 
-  swapTournamentPlayer(input: SwapTournamentPlayerInput): boolean {
+  async swapTournamentPlayer(input: SwapTournamentPlayerInput): Promise<CommandResult> {
     const userCheck = validatePlayerName(input.username);
     if (!userCheck.valid) {
-      this.errorSubject.next(userCheck.error ?? 'Please enter a valid player username.');
-      return false;
+      return failed(userCheck.error ?? 'Please enter a valid player username.');
     }
 
     const cleanUsername = userCheck.value.toLowerCase();
     const rawDisplay = (input.displayName ?? '').trim();
     const displayCheck = validatePlayerName(rawDisplay || cleanUsername);
     if (!displayCheck.valid) {
-      this.errorSubject.next(displayCheck.error ?? 'Please enter a valid display name.');
-      return false;
+      return failed(displayCheck.error ?? 'Please enter a valid display name.');
     }
 
     const payload: SwapTournamentPlayerRequestPayload = {
@@ -325,10 +306,10 @@ export class TournamentService {
       username: cleanUsername,
       displayName: displayCheck.value,
     };
-    return this.sendCommand(SocketMessageTypes.swapTournamentPlayer, payload);
+    return this.commands.send(SocketMessageTypes.swapTournamentPlayer, payload);
   }
 
-  saveMatchResult(result: SaveMatchResultInput): boolean {
+  async saveMatchResult(result: SaveMatchResultInput): Promise<CommandResult> {
     const payload: RecordMatchResultRequestPayload = {
       tournamentId: result.tournamentId,
       matchId: result.matchId,
@@ -342,19 +323,17 @@ export class TournamentService {
       player2OnePointFinishes: Math.max(0, Number(result.player2OnePointFinishes ?? 0)),
     };
 
-    return this.sendCommand(SocketMessageTypes.recordMatchResult, payload);
+    return this.commands.send(SocketMessageTypes.recordMatchResult, payload);
   }
 
-  updateMatchBeyblades(input: UpdateMatchBeybladesInput): boolean {
+  async updateMatchBeyblades(input: UpdateMatchBeybladesInput): Promise<CommandResult> {
     if (input.tournamentId <= 0 || input.matchId <= 0 || input.entryId <= 0) {
-      this.errorSubject.next('Select a player in a valid match before editing beyblades.');
-      return false;
+      return failed('Select a player in a valid match before editing beyblades.');
     }
 
     const beyblades = input.beyblades.trim();
     if (beyblades.length > 2000) {
-      this.errorSubject.next('Beyblades text cannot exceed 2000 characters.');
-      return false;
+      return failed('Beyblades text cannot exceed 2000 characters.');
     }
 
     const payload: UpdateMatchBeybladesRequestPayload = {
@@ -363,33 +342,7 @@ export class TournamentService {
       entryId: input.entryId,
       beyblades,
     };
-    return this.sendCommand(SocketMessageTypes.updateMatchBeyblades, payload);
-  }
-
-  /**
-   * Sends a change that must not be lost silently: the operator gets an error if we are
-   * offline, or if the server does not answer in time.
-   */
-  private sendCommand<TPayload>(type: string, payload: TPayload): boolean {
-    if (!this.sendEnvelope(type, payload)) {
-      this.errorSubject.next('Not connected to the tournament server, so nothing was saved. Try again once reconnected.');
-      return false;
-    }
-
-    this.clearReplyTimer();
-    this.replyTimer = setTimeout(() => {
-      this.replyTimer = null;
-      this.errorSubject.next('The server did not answer. Reconnecting — check the result before saving again.');
-      this.ws.restart();
-    }, REPLY_TIMEOUT_MS);
-    return true;
-  }
-
-  private clearReplyTimer(): void {
-    if (this.replyTimer) {
-      clearTimeout(this.replyTimer);
-      this.replyTimer = null;
-    }
+    return this.commands.send(SocketMessageTypes.updateMatchBeyblades, payload);
   }
 
   private sendEnvelope<TPayload>(type: string, payload: TPayload): boolean {
@@ -494,7 +447,6 @@ export class TournamentService {
         }
 
         case SocketMessageTypes.tournamentCreated: {
-          this.clearReplyTimer();
           const created = envelope.payload as CreatedTournamentResult | undefined;
           if (!created || !Number.isFinite(created.tournamentId) || created.tournamentId <= 0) {
             return;
@@ -531,7 +483,6 @@ export class TournamentService {
         }
 
         case SocketMessageTypes.tournamentState: {
-          this.clearReplyTimer();
           const payload = envelope.payload as TournamentStateResponsePayload | undefined;
           const snapshot = payload?.tournament;
           if (snapshot?.tournament?.id) {
@@ -550,7 +501,7 @@ export class TournamentService {
         }
 
         case SocketMessageTypes.error: {
-          this.clearReplyTimer();
+          if (envelope.requestId) return;
           const err = envelope.payload as SocketErrorResponsePayload | undefined;
           this.errorSubject.next(err?.message || 'Server reported a tournament error.');
           return;

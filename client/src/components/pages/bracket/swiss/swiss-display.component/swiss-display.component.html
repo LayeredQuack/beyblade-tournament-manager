@@ -14,8 +14,7 @@
     </header>
     <div class="battles">
       @for (match of group.matches; track match.id) {
-        <app-swiss-row [match]="match" [readOnly]="readOnly()" (saveMatch)="saveMatch.emit($event)"
-          (cancelEdit)="cancelEdit.emit($event)" />
+        <app-swiss-row [match]="match" [readOnly]="readOnly()" />
       }
     </div>
   </section>

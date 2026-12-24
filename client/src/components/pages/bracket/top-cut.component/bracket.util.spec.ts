@@ -1,5 +1,5 @@
 import { TournamentMatch, TournamentPlayer } from '../../../../generated/socket-message';
-import { buildEmptyBracket, clampTopCutSize, hydrateBracketFromMatches, seedPlayersIntoBracket, BracketPlayer, toBackendScoreOrder } from './bracket.util';
+import { buildEmptyBracket, clampTopCutSize, hydrateBracketFromMatches, seedPlayersIntoBracket, BracketPlayer, playerNumber } from './bracket.util';
 
 function player(entryId: number): TournamentPlayer {
   return { entryId, playerId: entryId, username: `p${entryId}`, displayName: `Player ${entryId}`, profilePictureUrl: null, seed: entryId, isEliminated: false, isDropped: false, externalUsername: null, platform: null, combo: null, };
@@ -69,7 +69,7 @@ describe('hydrateBracketFromMatches', () => {
   });
 
 
-  it('maps future-round scores into the backend participant order', () => {
+  it('knows which server player is shown on each side', () => {
     const initial = seedPlayersIntoBracket(buildEmptyBracket(4, false), [1, 2, 3, 4].map(bracketPlayer));
     const hydrated = hydrateBracketFromMatches(initial, [
       match(501, 1, 1, 1, 4, 1, 7, 2),
@@ -87,10 +87,10 @@ describe('hydrateBracketFromMatches', () => {
     // follow the entry ID rather than simply copying player1/player2 into A/B.
     expect(final.slotA.beyblades).toBe('Dran Sword 1-80 Rush');
     expect(final.slotB.beyblades).toBe('Wizard Rod 1-60 Hexa');
-    expect(toBackendScoreOrder(final, 7, 4)).toEqual({ player1Points: 4, player2Points: 7 });
+    expect([playerNumber(final, 'A'), playerNumber(final, 'B')]).toEqual([2, 1]);
   });
 
-  it('rejects score mapping if the visible participants no longer match the persisted match', () => {
+  it('does not match a side to a player who is not in the persisted match', () => {
     const initial = seedPlayersIntoBracket(buildEmptyBracket(4, false), [1, 2, 3, 4].map(bracketPlayer));
     const hydrated = hydrateBracketFromMatches(initial, [
       match(701, 1, 1, 1, 4, null, null, null),
@@ -99,7 +99,7 @@ describe('hydrateBracketFromMatches', () => {
     const first = hydrated.rounds[0].matches[0];
     first.slotA.player = bracketPlayer(3);
 
-    expect(() => toBackendScoreOrder(first, 8, 3)).toThrow();
+    expect([playerNumber(first, 'A'), playerNumber(first, 'B')]).toEqual([null, 2]);
   });
 
   it('clamps the configured cut size to the eligible entrant count before a bracket exists', () => {

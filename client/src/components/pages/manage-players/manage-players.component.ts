@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { NgbAlertModule } from '@ng-bootstrap/ng-bootstrap';
 import { PlayerListItem } from '../../../generated/socket-message';
 import { PlayerService } from '../../../services/player-service';
+import { CommandResult } from '../../../services/socket-command.service';
 import {
   PlayerCreateFormComponent,
   PlayerCreateSubmit,
@@ -48,7 +49,6 @@ export class ManagePlayersComponent implements OnInit {
   protected readonly errorMessage = signal<string | null>(null);
   protected readonly toastMessage = signal<string | null>(null);
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
-  private createRequestPending = false;
   protected readonly statusMessage = signal<string | null>(null);
 
   protected readonly isConnected = computed(
@@ -78,14 +78,6 @@ export class ManagePlayersComponent implements OnInit {
       .pipe(takeUntilDestroyed())
       .subscribe((message) => {
         this.statusMessage.set(null);
-        if (this.createRequestPending) {
-          this.createRequestPending = false;
-          const isTakenUsername = /already registered|already exists|username.*taken/i.test(message);
-          this.showErrorToast(isTakenUsername
-            ? 'UNABLE TO CREATE BLADER\nusername taken'
-            : `UNABLE TO CREATE BLADER\n${message}`);
-          return;
-        }
         this.errorMessage.set(message);
       });
 
@@ -99,7 +91,6 @@ export class ManagePlayersComponent implements OnInit {
     this.playerService.playerCreated$
       .pipe(takeUntilDestroyed())
       .subscribe((item) => {
-        this.createRequestPending = false;
         this.errorMessage.set(null);
         this.statusMessage.set(`Registered ${item.player.displayName} (@${item.player.username}).`);
       });
@@ -143,34 +134,37 @@ export class ManagePlayersComponent implements OnInit {
     this.playerService.requestPlayers(null, showInactive);
   }
 
-  protected togglePlayerStatus(row: PlayerListItem): void {
+  protected async togglePlayerStatus(row: PlayerListItem): Promise<void> {
     const nextDisabled = !row.player.isDisabled;
-    if (this.playerService.setPlayerDisabled(row.player.id, nextDisabled)) {
-      this.statusMessage.set(nextDisabled ? `Deactivating ${row.player.displayName}…` : `Reactivating ${row.player.displayName}…`);
-    }
+    this.statusMessage.set(`${nextDisabled ? 'Deactivating' : 'Reactivating'} ${row.player.displayName}…`);
+    this.reportFailure(await this.playerService.setPlayerDisabled(row.player.id, nextDisabled));
   }
 
-  protected onCreatePlayer(event: PlayerCreateSubmit): void {
-    this.createRequestPending = true;
-    const ok = this.playerService.createPlayer(
+  protected async onCreatePlayer(event: PlayerCreateSubmit): Promise<void> {
+    this.statusMessage.set('Creating blader…');
+    const result = await this.playerService.createPlayer(
       event.username,
       event.displayName,
       event.profilePictureUrl,
       event.contactInfo
     );
-    if (!ok) {
-      this.createRequestPending = false;
-      return;
-    }
-    this.statusMessage.set('Creating blader…');
+    if (result.ok) return;
+
+    this.statusMessage.set(null);
+    const isTakenUsername = /already registered|already exists|username.*taken/i.test(result.message);
+    this.showErrorToast(`UNABLE TO CREATE BLADER\n${isTakenUsername ? 'username taken' : result.message}`);
   }
 
-  protected onSavePlayer(event: PlayerDisplayNameSaveEvent): void {
-    const ok = this.playerService.updatePlayer(event);
-    if (!ok) {
-      return;
-    }
+  protected async onSavePlayer(event: PlayerDisplayNameSaveEvent): Promise<void> {
     this.statusMessage.set('Saving player…');
+    this.reportFailure(await this.playerService.updatePlayer(event));
+  }
+
+  /** Success is announced when the updated player arrives. */
+  private reportFailure(result: CommandResult): void {
+    if (result.ok) return;
+    this.statusMessage.set(null);
+    this.errorMessage.set(result.message);
   }
 
   protected onCancelEdit(): void {

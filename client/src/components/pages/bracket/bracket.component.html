@@ -25,8 +25,7 @@
         <app-top-cut [matches]="active.matches" [standings]="rankedStandings()" [topCutSize]="active.tournament.topCutSize"
           [includeThirdPlaceMatch]="active.tournament.includeThirdPlaceMatch" />
       } @else {
-        <app-swiss-display [matches]="active.matches" [swissRoundsTotal]="active.tournament.swissRoundsTotal"
-          (saveMatch)="onSaveSwissMatch($event)" />
+        <app-swiss-display [matches]="active.matches" [swissRoundsTotal]="active.tournament.swissRoundsTotal" />
       }
     </div>
     <app-standings-table [standings]="rankedStandings()"

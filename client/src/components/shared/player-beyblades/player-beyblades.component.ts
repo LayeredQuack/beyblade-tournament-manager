@@ -1,5 +1,4 @@
 import { Component, DestroyRef, computed, effect, inject, input, signal } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { NgbPopover, NgbPopoverModule } from '@ng-bootstrap/ng-bootstrap';
 import { TournamentService } from '../../../services/tournament-service';
@@ -25,9 +24,9 @@ export class PlayerBeybladesComponent {
 
   protected readonly isEditing = signal(false);
   protected readonly draftBeyblades = signal('');
-  protected readonly localValue = signal<string | null>(null);
+  protected readonly isSaving = signal(false);
   protected readonly errorMessage = signal<string | null>(null);
-  protected readonly currentBeyblades = computed(() => this.localValue() ?? this.beyblades() ?? '');
+  protected readonly currentBeyblades = computed(() => this.beyblades() ?? '');
 
   private closeTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -40,20 +39,11 @@ export class PlayerBeybladesComponent {
       if (previousIdentity !== identity || previousInput !== incoming) {
         previousIdentity = identity;
         previousInput = incoming;
-        this.localValue.set(null);
         this.draftBeyblades.set(incoming);
         this.isEditing.set(false);
         this.errorMessage.set(null);
       }
     });
-
-    this.tournamentService.errors$
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe((message) => {
-        if (this.isEditing()) {
-          this.errorMessage.set(message);
-        }
-      });
 
     this.destroyRef.onDestroy(() => this.cancelClose());
   }
@@ -99,21 +89,23 @@ export class PlayerBeybladesComponent {
     popover.close();
   }
 
-  protected save(popover: NgbPopover): void {
-    if (this.readOnly()) return;
-    const value = this.draftBeyblades().trim();
-    const sent = this.tournamentService.updateMatchBeyblades({
+  /** Closes only once the combo is saved, so nothing typed is lost if it is not. */
+  protected async save(popover: NgbPopover): Promise<void> {
+    if (this.readOnly() || this.isSaving()) return;
+    this.isSaving.set(true);
+    this.errorMessage.set(null);
+    const result = await this.tournamentService.updateMatchBeyblades({
       tournamentId: this.tournamentId(),
       matchId: this.matchId(),
       entryId: this.entryId(),
-      beyblades: value,
+      beyblades: this.draftBeyblades().trim(),
     });
+    this.isSaving.set(false);
 
-    if (!sent) return;
-
-    this.localValue.set(value);
-    this.draftBeyblades.set(value);
-    this.errorMessage.set(null);
+    if (!result.ok) {
+      this.errorMessage.set(result.message);
+      return;
+    }
     this.isEditing.set(false);
     popover.close();
   }

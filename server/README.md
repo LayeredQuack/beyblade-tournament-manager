@@ -4,7 +4,7 @@
 
 HTTP serves static files and the SPA, plus the REST integration routes `/CreateTournament`, `/api/tournaments/{id}`, and the outbound notification client. Tournament commands in the UI still use `/ws`. CORS is wide open (`AllowAnyOrigin`) so `ng serve` on :4200 can reach the server during development; in the hosted layout the SPA and socket share origin.
 
-Target framework `net10.0`. Runtime packages that matter: `Microsoft.Data.Sqlite`. Also referenced but unused in `Program.cs`: Swashbuckle, `MySqlConnector`, `System.IO.Abstractions`.
+Target framework `net10.0`. Runtime packages that matter: `Microsoft.Data.Sqlite`. Also referenced but unused: Swashbuckle, `System.IO.Abstractions`.
 
 After each `dotnet build`, Node runs `scripts/generate-socket-ts.mjs` and rewrites `client/src/generated/socket-message/index.ts` from the C# contracts. Skip with `-p:SkipTypeGen=true`.
 
@@ -19,13 +19,18 @@ Composition root:
 - Enables CORS and WebSockets.
 - Maps `POST /CreateTournament` for REST-created single-elimination events and `GET /api/tournaments/{id}` for read-back.
 - Runs a SQLite-backed REST outbox which posts completed Top Cut rewards to `/roundWinners` and upcoming matchups to `/api/tournament/matchups` at the configured REST TARGET.
-- Maps `/ws`: accept, read text frames, `HandleTextMessageAsync`, reply on the **same** socket. `WebSocketConnectionManager` tracks connected clients, and tournament mutation handlers broadcast `tournament-changed` snapshots to the other clients. Binary frames are logged and ignored.
+- Maps `/ws` (see **Realtime** below).
 - Serves `Angular:BuildPath` (`../www/browser` relative to CWD) with default files, static files, and `MapFallbackToFile("index.html")`. Missing folder → warning + empty directory.
 - Binds `http://0.0.0.0:{Port}` from `appsettings.json` (default **5001**).
 
-`HandleTextMessageAsync` deserializes a `SocketEnvelope<JsonElement>` with camelCase + case-insensitive property names, switches on `type`, and serializes a matching envelope (or `error`) back. Payload records live in `SocketMessage/`.
+## Realtime (`Realtime/`)
 
-| Incoming `type` | Store method | Outgoing `type` |
+- `SocketEndpoint` accepts connections and reads text frames. Binary frames are logged and ignored.
+- `SocketMessageRouter` parses the envelope, finds the handler for its `type`, runs changes one at a time, turns exceptions into `error` replies, and sends the broadcast and then the reply.
+- `TournamentMessages`, `PlayerMessages` and `RestTargetMessages` hold one small handler per message. To add a message, add its type and payload in `SocketMessage/` and one handler here.
+- `TournamentBroadcaster` is the only place that sends to other clients. They get `tournament-changed` with no request ID; the sender gets only the reply, carrying its own `requestId`.
+
+| Incoming `type` | Service method | Outgoing `type` |
 | --- | --- | --- |
 | `get-active-tournaments` | `GetActiveTournamentsAsync` | `active-tournaments-loaded` |
 | `get-tournament` | `GetTournamentAsync` | `tournament-state` |
@@ -48,41 +53,20 @@ Exceptions map to `VALIDATION_ERROR` / `INVALID_STATE` / `NOT_FOUND` / `INVALID_
 
 ## Services
 
-All tournament work is reached through `TournamentStoreService`. The store does not contain rules; it forwards to focused services that share `TournamentDbAccess` and the pairing engines.
+The message handlers call these services directly. They share `TournamentDbAccess`; rules that need no database live in `Services/TournamentLogic/`.
 
 ```
-Program.cs  →  TournamentStoreService
-                 ├─ TournamentQueryService
-                 ├─ TournamentLifecycleService
-                 ├─ MatchResultService
-                 ├─ MatchBeybladesService
-                 ├─ RoundProgressionService
-                 └─ TournamentEditService
-           →  PlayerDirectoryService
-                       │
-                       ├── TournamentDbAccess
-                       └── TournamentLogic
-                             ├─ TournamentFormatPlanner
-                             ├─ SwissPairingEngine
-                             └─ SingleEliminationBracketEngine
+TournamentMessages  →  TournamentQueryService, TournamentLifecycleService, MatchResultService,
+                       MatchBeybladesService, RoundProgressionService, TournamentEditService
+PlayerMessages      →  PlayerDirectoryService
+
+shared: TournamentDbAccess, MatchWriter, PlayerStatistics, ProgressionStore
+rules:  TournamentFormatPlanner, SwissPairingEngine, SingleEliminationBracketEngine, TournamentProgression
 ```
-
-### `TournamentStoreService`
-
-Thin facade the socket handler depends on. No SQL:
-
-- `GetActiveTournamentsAsync` / `GetTournamentAsync` → query
-- `CreateTournamentAsync` → lifecycle
-- `UpdateTournamentAsync` / `DropTournamentPlayerAsync` / `SwapTournamentPlayerAsync` → edit
-- `RecordMatchResultAsync` → match results
-- `UpdateMatchBeybladesAsync` → match-specific combo text for one participant
-- `GenerateNextRoundAsync` → round progression (Swiss, top cut, or complete)
-
-Use this as the tournament entry point from `Program.cs` so pairing and SQL stay behind the facade. Player directory messages go to `PlayerDirectoryService` instead.
 
 ### `PlayerDirectoryService`
 
-Registered as its own singleton. Shares `TournamentDbAccess`. Not routed through `TournamentStoreService`.
+Registered as its own singleton. Shares `TournamentDbAccess`.
 
 - **`GetPlayersAsync`** — optional `searchText` (username or display name, `LIKE` / case-insensitive), `limit` (default 500, max 2000), `offset`. When `includeRecords` is true (the client always sends true), each `PlayerListItem` includes:
   - `tournamentsPlayed` — distinct `tournament_entries`
@@ -148,11 +132,17 @@ Records or **corrects** a completed match (`RecordMatchResultRequestPayload`).
 1. Load the existing match (including previous winner/points/finishes if it was already completed).
 2. Winner = side with more points.
 3. Update the match row (points, six finish columns, winner, `is_completed`, `completed_at`).
-4. Apply **deltas** to both `tournament_entries` so a re-record does not double-count W/L/points/finishes. Knockout stages (`stage != Swiss`) set `is_eliminated` on the loser.
-5. Apply the same deltas to `player_lifetime_stats`, including `three/two/one_point_lost` (finishes conceded).
+4. Correcting a knockout winner after the next round was drawn rewinds that round, if none of it has been played.
+5. `PlayerStatistics` recalculates standings and career totals.
 6. Commit, then return a fresh snapshot from `TournamentQueryService`.
 
 After the score is written, this service calls `RoundProgressionService.TryAdvanceIfRoundCompleteAsync` **on the same transaction**. If that was the last unfinished match of the round, the snapshot returned to the client already includes the next Swiss round, a seeded top-cut bracket, or `status = Completed`.
+
+### `PlayerStatistics`
+
+Rebuilds wins, losses, byes, points, finishes and elimination from the match records, for the event's entries and for the career totals of everyone in it. Nothing is added or subtracted along the way, so the numbers cannot drift. A player is eliminated if they dropped, missed the cut, or lost any completed top-cut match.
+
+A finished match counts for whoever actually played it: when a player is swapped out, `matches.player1_played_by` / `player2_played_by` keep their finished matches on their own career record.
 
 ### `MatchBeybladesService`
 
@@ -166,7 +156,7 @@ Persists match-specific combo notes for one participant at a time.
 
 ### `RoundProgressionService`
 
-Owns automatic (and explicit) event advancement. Automatic byes are applied here and in `MatchWriter` / `AutomaticByeHandler` (see below).
+Owns automatic (and explicit) event advancement. `ProgressionStore` loads the state, `TournamentLogic/TournamentProgression` decides the next step (a pure function: wait, move to a round, start a round, or finish), and this service saves it. Automatic byes are applied here and in `MatchWriter` / `AutomaticByeHandler` (see below).
 
 **`TryAdvanceIfRoundCompleteAsync(connection, tx, tournamentId)`** — used by `MatchResultService` and `TournamentEditService.DropPlayerAsync` before commit. No-ops if the current round still has unfinished matches. Repeats while a generated round is already fully complete (bye-only rounds).
 
@@ -225,12 +215,12 @@ Mid-event mutation for Manage Tournament edit mode.
 **`SwapPlayerAsync`**
 
 - Find-or-create the substitute by username (same identity rules as lifecycle).
-- Updates `tournament_entries.player_id` on the existing `entryId`. Historical matches keep that entry, so they show the new name.
+- Updates `tournament_entries.player_id` on the existing `entryId`. Historical matches keep that entry, so they show the new name, but finished matches stay on the original player's career record (see `PlayerStatistics`).
 - Rejects duplicates already in the same tournament and rejects swapping a dropped slot.
 
 ### `DatabaseInitializer`
 
-Not a tournament service, but it owns schema. On startup it runs the SQLite DDL (`CREATE TABLE IF NOT EXISTS` for the five tables) and, via `PRAGMA table_info`, `ALTER TABLE`s older files to add `include_third_place_match`, `is_dropped`, finish-count columns, `players.contact_info`, and both per-participant match beyblades columns. See the root README for the table-by-table layout. `db/init.sql` is not applied.
+Not a tournament service, but it owns schema. On startup it runs the SQLite DDL (`CREATE TABLE IF NOT EXISTS` for the five tables) and, via `PRAGMA table_info`, `ALTER TABLE`s older files to add `include_third_place_match`, `is_dropped`, finish-count columns, `players.contact_info`, both per-participant match beyblades columns, and both `played_by` columns. See the root README for the table-by-table layout.
 
 ---
 
@@ -261,7 +251,7 @@ Active players only (`!IsEliminated && !IsDropped`). Dropped bladers are skipped
 
 - **`CreateOpeningRound`** — pad to the next power of two with standard seed placement (`[1,8,4,5,2,7,3,6]` for 8). Empty seeds sit opposite high seeds and become byes. `player1` is always the occupied side.
 - **`CreateNextRound`** — winners of slots 1+2, 3+4, … Need an even number of completed matches.
-- **`CreateThirdPlaceMatch`** — the two semifinal losers. Not called by any service today.
+- **`CreateThirdPlaceMatch`** — the two semifinal losers.
 
 Input order is strongest-first: final Swiss standings for a top cut, or initial seed order for direct elimination.
 

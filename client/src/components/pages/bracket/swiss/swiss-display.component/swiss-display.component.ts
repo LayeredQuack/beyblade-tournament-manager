@@ -1,5 +1,5 @@
-import { Component, computed, input, output } from '@angular/core';
-import { SwissMatchSaveEvent, SwissRowComponent } from '../swiss-row.component/swiss-row.component';
+import { Component, computed, input } from '@angular/core';
+import { SwissRowComponent } from '../swiss-row.component/swiss-row.component';
 import { TournamentMatch } from '../../../../../generated/socket-message';
 
 export interface SwissRoundGroup {
@@ -19,9 +19,6 @@ export class SwissDisplayComponent {
   readonly matches = input.required<TournamentMatch[]>();
   readonly swissRoundsTotal = input<number>(0);
   readonly readOnly = input<boolean>(false);
-
-  readonly saveMatch = output<SwissMatchSaveEvent>();
-  readonly cancelEdit = output<number>();
 
   protected readonly roundGroups = computed<SwissRoundGroup[]>(() => {
     const swissMatches = this.matches()

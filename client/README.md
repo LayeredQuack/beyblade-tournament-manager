@@ -51,9 +51,8 @@ This is the table during an event. It binds to `TournamentService` signals (`act
 **What it does**
 
 - On init, reconnects the socket if needed and re-requests the selected tournament’s snapshot.
-- Swiss save events call `TournamentService.saveMatchResult` with points and 3/2/1 finish counts.
-- Top-cut results go through the same save path (points only; finish counts omitted).
-- Errors from the service surface as a dismissible alert. Local status text confirms saves and cancelled edits.
+- Swiss rows and top-cut matches both enter scores through `ScoreEntry`, which saves points and 3/2/1 finish counts.
+- A failed save is shown on the match it belongs to. Loading problems surface as a dismissible alert.
 
 `includeThirdPlaceMatch` is passed through from the tournament summary. There is no Generate Next Round control: `record-match-result` (and a drop that byes out the last unfinished match) returns a snapshot that already contains the next round or the seeded top cut.
 
@@ -118,6 +117,8 @@ src/components/
 ├── pages/
 │   ├── bracket/
 │   │   ├── bracket.component.*
+│   │   ├── score-entry.ts            score being entered; used by both stages
+│   │   ├── scoring.util.ts
 │   │   ├── swiss/
 │   │   │   ├── swiss-display.component/
 │   │   │   └── swiss-row.component/
@@ -133,7 +134,6 @@ src/components/
 │   ├── active-tournament-selector.component.*
 │   ├── player-avatar.component.ts
 │   └── player-picker.component.ts
-└── tournament-setup.component.*          leftover, not routed
 ```
 
 ### `ActiveTournamentSelectorComponent`
@@ -156,31 +156,21 @@ Per-player directory editor. Same edit-mode pattern as the Swiss score row.
 - **SAVE** validates with `username-validation.ts` and emits `PlayerDisplayNameSaveEvent` (player id, display name, picture URL or `null`). The parent sends the socket call.
 - **CANCEL** restores the draft and emits the player id.
 
-### `SwissRowComponent` (`tr[app-swiss-row]`)
+### `ScoreEntry` (`pages/bracket/score-entry.ts`)
 
-Per-match score editor.
+One result being entered: both scores and finish counts, whether it is being saved, and what went wrong. It starts from the saved result, refuses ties, locks while saving, and keeps the score if the save fails. `save()` returns `true` only once the server has saved it.
 
-- Displays both bladers (or `BYE`), current points, and a winner label (`Pending` / name / `Draw`).
-- Byes are not editable.
-- Edit mode holds draft points and 3/2/1 finish counters. **Add finish** buttons increment both the finish count and the point total, then set the draft winner to whoever is ahead.
-- **Reset** clears one side’s finishes and points.
-- **Save** emits `SwissMatchSaveEvent` (match id, both point totals, six finish counts, winner entry id). The parent is responsible for the socket call.
-- **Cancel** restores drafts from the current match and emits the match id.
+### `SwissRowComponent`
+
+One Swiss battle. Shows both bladers (or `Bye`) and the score. **Enter result** / **Correct** opens a `ScoreEntry`; the editor closes only when the server has saved it. Byes are not editable.
 
 ### `TopCutComponent`
 
-Single-elimination view with two modes: **bracket** and **table**.
+Single-elimination view with two modes: **bracket** and **list**.
 
-- Pulls players from snapshot matches + standings (`player.adapter.ts` `extractPlayers`).
-- Clamps top-cut size to the next power of two (`bracket.util.ts`).
-- Seeds an empty `BracketState` whenever players/size change. Local state then applies scores, winner flags, and advancement.
-- Confirm requires two non-tied non-negative scores. Clicking a side as winner will invent `1–0` if scores are missing or tied the wrong way.
-- `persistAndEmit` also calls `TournamentService.saveMatchResult`, deriving a numeric match id from the local bracket match id. Undo is **client-local** (reset later matches first); it does not send a compensating socket message.
-- Champion changes emit to the parent. Third-place layout is supported in the util but the page passes `includeThirdPlaceMatch = false`.
-
-### `tournament-setup.component`
-
-Older start-tournament form. Not referenced by the router. Current setup is **Manage Tournament**.
+- The bracket is always built from the server's matches (`bracket.util.ts`); the client never advances anyone itself.
+- `playerNumber` maps the visible side of a match to the server's player 1 or 2, which can be the other way round.
+- Half-entered scores survive other people's updates, unless someone else records that match first.
 
 ---
 
@@ -197,6 +187,10 @@ Transport only. Connects to `ws:` or `wss:` on the page host + `/ws`. Exposes:
 
 If the socket closes while reconnect is enabled, it waits 3 seconds and opens again. The root `App` component starts the connection; pages also call `connect()` so a late navigation still attaches.
 
+### `SocketCommandService`
+
+Sends every change (results, combos, settings, players). Each gets its own `requestId`, so the caller gets a `CommandResult` for exactly that save: `{ ok: true }` or `{ ok: false, message }`. It never rejects. Being offline, losing the connection, or no answer within 8 seconds (which also reconnects) all count as failed.
+
 ### `PlayerService`
 
 Directory facade. Holds:
@@ -211,7 +205,7 @@ Directory facade. Holds:
 
 `ProfilePictureService` uploads files to `POST /api/uploads/profile-picture` and is used by the create form and the player row. It is not required to create a player.
 
-**Incoming:** `players-loaded` replaces the list; `player-updated` / `player-created` upsert the row; `error` pushes onto `errors$`. On connect it automatically requests the full directory.
+**Incoming:** `players-loaded` replaces the list; `player-updated` / `player-created` upsert the row; `error` pushes onto `errors$` unless it answers a specific save. On connect it automatically requests the full directory.
 
 ### `TournamentService`
 
@@ -224,7 +218,7 @@ Application facade over the protocol. Holds the signals both pages read:
 | `currentTournament` | Full `TournamentSnapshot` |
 | `connectionStatus` | Mirror of the socket status |
 
-Also exposes `tournamentCreated$` and `errors$` as observables for alerts.
+Also exposes `tournamentCreated$`, and `errors$` for loading problems. The change methods below return a `CommandResult` from `SocketCommandService` instead.
 
 **Outgoing**
 
@@ -247,7 +241,7 @@ On connect it automatically requests the active list and, if a tournament is alr
 | `tournament-created` | Prepend a summary, select it, reload list + detail, notify subscribers |
 | `tournament-state` | Replace `currentTournament` and upsert that summary in `activeTournaments` |
 | `tournament-changed` | Same as state if a snapshot is present |
-| `error` | Push `payload.message` onto `errors$` |
+| `error` | Push `payload.message` onto `errors$`, unless it carries a `requestId` (then the save that caused it reports it) |
 
 `generate-next-round` is in the generated contracts but this service never sends it. The server auto-advances after the last score of a round; the socket type remains as a recovery command.
 

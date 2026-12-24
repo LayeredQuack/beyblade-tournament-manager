@@ -17,4 +17,7 @@ public sealed class TournamentBroadcaster(WebSocketConnectionManager connections
                 new TournamentChangedEventPayload(change.ChangeType, change.Snapshot)),
             exceptConnectionId,
             cancellationToken);
+
+    public Task SendAsync(Notice notice, Guid exceptConnectionId, CancellationToken cancellationToken = default) =>
+        connections.BroadcastAsync(SocketJson.Message(notice.Type, notice.Payload), exceptConnectionId, cancellationToken);
 }

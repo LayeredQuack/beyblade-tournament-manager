@@ -1,4 +1,5 @@
 using System.Text.Json;
+using BeybladeTournamentServer.Access;
 using BeybladeTournamentServer.SocketMessage;
 
 namespace BeybladeTournamentServer.Realtime;
@@ -12,24 +13,28 @@ public sealed class SocketRequest
     private readonly JsonElement _root;
     private readonly JsonElement _body;
 
-    private SocketRequest(JsonElement root, SocketEnvelope<JsonElement>? envelope)
+    private SocketRequest(JsonElement root, SocketEnvelope<JsonElement>? envelope, ClientSession client)
     {
+        Client = client;
         _root = root;
         _body = envelope?.Payload.ValueKind == JsonValueKind.Object ? envelope.Payload : root;
         Type = envelope?.Type;
         RequestId = envelope?.RequestId;
     }
 
+    /// <summary>The connection that sent it.</summary>
+    public ClientSession Client { get; }
+
     public string? Type { get; }
 
     public Guid? RequestId { get; }
 
     /// <exception cref="JsonException">The message is not a JSON envelope.</exception>
-    public static SocketRequest Parse(string message)
+    public static SocketRequest Parse(string message, ClientSession client)
     {
         using var document = JsonDocument.Parse(message);
         var envelope = document.RootElement.Deserialize<SocketEnvelope<JsonElement>>(SocketJson.Options);
-        return new SocketRequest(document.RootElement.Clone(), envelope);
+        return new SocketRequest(document.RootElement.Clone(), envelope, client);
     }
 
     public TPayload Read<TPayload>() where TPayload : class =>

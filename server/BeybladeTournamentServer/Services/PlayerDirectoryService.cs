@@ -239,6 +239,12 @@ public sealed class PlayerDirectoryService
     return new PlayerChangedResponsePayload(item);
   }
 
+  public async Task<PlayerListItem?> FindAsync(long playerId, CancellationToken cancellationToken = default)
+  {
+    await using var connection = await _db.OpenConnectionAsync(cancellationToken);
+    return await LoadPlayerByIdAsync(connection, playerId, includeRecords: true, cancellationToken);
+  }
+
   private static async Task<int> CountPlayersAsync(
       SqliteConnection connection,
       string? likePattern,
@@ -271,7 +277,8 @@ public sealed class PlayerDirectoryService
       CancellationToken cancellationToken,
       long? playerId = null)
   {
-    const string sql = """
+    const string sql = $"""
+        WITH {TournamentChampion.CteSql}
         SELECT
             p.id,
             p.username,
@@ -291,36 +298,10 @@ public sealed class PlayerDirectoryService
         LEFT JOIN tournament_entries te ON te.player_id = p.id
         LEFT JOIN player_lifetime_stats pls ON pls.player_id = p.id
         LEFT JOIN (
-            SELECT te_w.player_id AS player_id, COUNT(*) AS tournaments_won
-            FROM tournament_entries te_w
-            JOIN tournaments t_w ON t_w.id = te_w.tournament_id
-            WHERE t_w.status = @completedStatus
-              AND te_w.is_dropped = 0
-              AND (
-                EXISTS (
-                    SELECT 1
-                    FROM matches m_f
-                    WHERE m_f.tournament_id = t_w.id
-                      AND m_f.stage = @finalStage
-                      AND m_f.is_completed = 1
-                      AND m_f.winner_entry_id = te_w.id
-                )
-                OR (
-                    NOT EXISTS (
-                        SELECT 1
-                        FROM matches m_any
-                        WHERE m_any.tournament_id = t_w.id
-                          AND m_any.stage != @swissStage
-                    )
-                    AND te_w.wins = (
-                        SELECT MAX(te_max.wins)
-                        FROM tournament_entries te_max
-                        WHERE te_max.tournament_id = t_w.id
-                          AND te_max.is_dropped = 0
-                    )
-                )
-              )
-            GROUP BY te_w.player_id
+            SELECT champion_entry.player_id AS player_id, COUNT(*) AS tournaments_won
+            FROM champions
+            JOIN tournament_entries champion_entry ON champion_entry.id = champions.entry_id
+            GROUP BY champion_entry.player_id
         ) won ON won.player_id = p.id
         WHERE (@playerId IS NULL OR p.id = @playerId)
           AND (@isDisabled IS NULL OR p.is_disabled = @isDisabled)
@@ -339,9 +320,6 @@ public sealed class PlayerDirectoryService
     cmd.Parameters.AddWithValue("@isDisabled", isDisabled.HasValue ? (isDisabled.Value ? 1 : 0) : DBNull.Value);
     cmd.Parameters.AddWithValue("@limit", limit);
     cmd.Parameters.AddWithValue("@offset", offset);
-    cmd.Parameters.AddWithValue("@completedStatus", TournamentStatusValues.Completed);
-    cmd.Parameters.AddWithValue("@finalStage", MatchStageValues.Final);
-    cmd.Parameters.AddWithValue("@swissStage", MatchStageValues.Swiss);
 
     await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
     while (await reader.ReadAsync(cancellationToken))

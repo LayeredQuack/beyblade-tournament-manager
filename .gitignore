@@ -262,3 +262,9 @@ client/dist
 server/BeybladeTournamentServer/beyblade.db
 server/**/uploads/profiles/*
 !server/**/uploads/profiles/.gitkeep
+# --- Tournament data (player contact details, operator PIN) ---
+*.db
+*.db-wal
+*.db-shm
+*-backups/
+*.operator.json

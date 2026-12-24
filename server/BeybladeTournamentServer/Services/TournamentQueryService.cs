@@ -1,4 +1,5 @@
 using BeybladeTournamentServer.SocketMessage;
+using BeybladeTournamentServer.TournamentLogic;
 using Microsoft.Data.Sqlite;
 
 namespace BeybladeTournamentServer.Services;
@@ -88,42 +89,20 @@ public sealed class TournamentQueryService
     }
 
     var sql = $"""
+        WITH {TournamentChampion.CteSql}
         SELECT t.id, t.name, t.status, t.swiss_rounds_total, t.current_round,
                t.top_cut_size, COUNT(te.id) AS player_count, t.created_at,
                t.completed_at, t.include_third_place_match,
-               COALESCE(
-                   (
-                       SELECT COALESCE(champion_rest.display_name, champion.display_name)
-                       FROM matches final_match
-                       JOIN tournament_entries champion_entry
-                         ON champion_entry.id = final_match.winner_entry_id
-                       JOIN players champion ON champion.id = champion_entry.player_id
-                       LEFT JOIN tournament_rest_entrants champion_rest
-                         ON champion_rest.tournament_entry_id = champion_entry.id
-                       WHERE final_match.tournament_id = t.id
-                         AND final_match.stage = 'TopCut'
-                         AND final_match.is_completed = 1
-                         AND final_match.round_number = (
-                             SELECT MAX(last_round.round_number)
-                             FROM matches last_round
-                             WHERE last_round.tournament_id = t.id
-                               AND last_round.stage = 'TopCut'
-                         )
-                       ORDER BY final_match.bracket_slot
-                       LIMIT 1
-                   ),
-                   (
-                       SELECT COALESCE(standings_rest.display_name, standings_player.display_name)
-                       FROM tournament_entries standings_entry
-                       JOIN players standings_player ON standings_player.id = standings_entry.player_id
-                       LEFT JOIN tournament_rest_entrants standings_rest
-                         ON standings_rest.tournament_entry_id = standings_entry.id
-                       WHERE standings_entry.tournament_id = t.id
-                       ORDER BY {TournamentStandingsOrder.Sql}
-                       LIMIT 1
-                   )
+               (
+                   SELECT COALESCE(rest.display_name, player.display_name)
+                   FROM champions
+                   JOIN tournament_entries entry ON entry.id = champions.entry_id
+                   JOIN players player ON player.id = entry.player_id
+                   LEFT JOIN tournament_rest_entrants rest ON rest.tournament_entry_id = entry.id
+                   WHERE champions.tournament_id = t.id
                ) AS champion_name,
-               t.should_post_rest_updates
+               t.should_post_rest_updates,
+               t.stadium_count
         FROM tournaments t
         LEFT JOIN tournament_entries te ON te.tournament_id = t.id
         WHERE t.status = @completedStatus
@@ -153,7 +132,8 @@ public sealed class TournamentQueryService
             CompletedAt: reader.IsDBNull(8) ? null : ParseTimestamp(reader.GetString(8)),
             IncludeThirdPlaceMatch: reader.GetInt32(9) != 0,
             ChampionName: reader.IsDBNull(10) ? null : reader.GetString(10),
-            ShouldPostRestUpdates: reader.GetInt32(11) != 0));
+            ShouldPostRestUpdates: reader.GetInt32(11) != 0,
+            StadiumCount: reader.GetInt32(12)));
       }
     }
 
@@ -212,7 +192,8 @@ public sealed class TournamentQueryService
                 t.include_third_place_match,
                 t.created_at,
                 t.completed_at,
-                t.should_post_rest_updates
+                t.should_post_rest_updates,
+                t.stadium_count
             FROM tournaments t
             LEFT JOIN tournament_entries te ON te.tournament_id = t.id
             WHERE t.id = @tournamentId
@@ -237,7 +218,8 @@ public sealed class TournamentQueryService
             CreatedAt: ParseTimestamp(reader.GetString(8)),
             CompletedAt: reader.IsDBNull(9) ? null : ParseTimestamp(reader.GetString(9)),
             IncludeThirdPlaceMatch: reader.GetInt32(7) != 0,
-            ShouldPostRestUpdates: reader.GetInt32(10) != 0
+            ShouldPostRestUpdates: reader.GetInt32(10) != 0,
+            StadiumCount: reader.GetInt32(11)
         );
       }
     }
@@ -359,7 +341,8 @@ public sealed class TournamentQueryService
                 COALESCE(m.player2_two_point_finishes, 0),
                 COALESCE(m.player2_one_point_finishes, 0),
                 COALESCE(m.player1_beyblades, ''),
-                COALESCE(m.player2_beyblades, '')
+                COALESCE(m.player2_beyblades, ''),
+                m.stadium
             FROM matches m
             WHERE m.tournament_id = @tournamentId
             ORDER BY m.round_number, m.bracket_slot, m.id;
@@ -432,7 +415,8 @@ public sealed class TournamentQueryService
             Player2TwoPointFinishes: player2TwoPointFinishes,
             Player2OnePointFinishes: player2OnePointFinishes,
             Player1Beyblades: player1Beyblades,
-            Player2Beyblades: player2Beyblades
+            Player2Beyblades: player2Beyblades,
+            Stadium: matchReader.IsDBNull(20) ? null : matchReader.GetInt32(20)
         ));
       }
     }
@@ -441,7 +425,21 @@ public sealed class TournamentQueryService
         Tournament: summary,
         Players: players,
         Standings: standings,
-        Matches: matches
+        Matches: WithQueuePositions(matches)
     );
+  }
+
+  /// <summary>Numbers the matches that wait for a stadium, in the order they will be called.</summary>
+  private static List<TournamentMatch> WithQueuePositions(List<TournamentMatch> matches)
+  {
+    var waiting = matches
+        .Where(match => !match.IsCompleted && match.Player2 is not null && match.Stadium is null)
+        .Select(match => new OpenMatch(match.Id, match.Stage, match.RoundNumber, match.BracketSlot, null));
+    var positions = MatchQueue.InPlayingOrder(waiting)
+        .Select((match, index) => (match.Id, Position: index + 1))
+        .ToDictionary(item => item.Id, item => item.Position);
+    return matches
+        .Select(match => positions.TryGetValue(match.Id, out var position) ? match with { QueuePosition = position } : match)
+        .ToList();
   }
 }

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using BeybladeTournamentServer.Access;
 using BeybladeTournamentServer.Realtime;
 using BeybladeTournamentServer.Services;
 using BeybladeTournamentServer.SocketMessage;
@@ -96,22 +97,24 @@ public sealed class SocketMessageRouterTests
     [InlineData("""{"type":"x","tournamentId":"6"}""", 6)]
     [InlineData("""{"type":"x","payload":{}}""", 0)]
     public void Request_FindsTheTournamentIdInThePayloadOrTheEnvelope(string message, long expected) =>
-        Assert.Equal(expected, SocketRequest.Parse(message).ReadTournamentId());
+        Assert.Equal(expected, SocketRequest.Parse(message, new ClientSession(Guid.NewGuid(), "test", false)).ReadTournamentId());
 
     private static JsonElement Parse(string message) => JsonDocument.Parse(message).RootElement;
 
     private sealed class Harness
     {
         private readonly SocketMessageRouter _router;
-        private readonly Guid _senderId;
+        private readonly ClientSession _sender;
 
         public Harness(params (string Type, SocketMessageHandler Handler)[] handlers)
         {
             var connections = new WebSocketConnectionManager(NullLogger<WebSocketConnectionManager>.Instance);
-            _senderId = connections.Register(Sender);
+            var access = new OperatorAccess(Path.Combine(Path.GetTempPath(), $"operator-{Guid.NewGuid():N}.json"), TimeProvider.System);
+            _sender = new ClientSession(connections.Register(Sender), "test", false) { OperatorToken = access.SetPin("1234", null).Token };
             connections.Register(Spectator);
             _router = new SocketMessageRouter(
                 [new Module(handlers.ToDictionary(item => item.Type, item => item.Handler))],
+                access,
                 connections,
                 new TournamentBroadcaster(connections),
                 NullLogger<SocketMessageRouter>.Instance);
@@ -121,7 +124,7 @@ public sealed class SocketMessageRouterTests
         public RecordingWebSocket Spectator { get; } = new();
 
         public Task SendAsync(string message) =>
-            _router.RouteAsync(_senderId, message, CancellationToken.None, CancellationToken.None);
+            _router.RouteAsync(_sender, message, CancellationToken.None, CancellationToken.None);
     }
 
     private sealed record Module(IReadOnlyDictionary<string, SocketMessageHandler> Handlers) : ISocketMessageModule;

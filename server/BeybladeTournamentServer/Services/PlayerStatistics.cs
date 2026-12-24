@@ -73,7 +73,7 @@ internal static class PlayerStatistics
 
     /// <summary>
     /// Career totals of everyone who has played in this tournament, over all their tournaments.
-    /// A match belongs to whoever played it, even if their roster slot was later given to a substitute.
+    /// Without a tournament: of every player. A match belongs to whoever played it, even if their roster slot was later given to a substitute.
     /// </summary>
     private const string LifetimeTotalsSql = $"""
         WITH {SidesSql},
@@ -85,6 +85,8 @@ internal static class PlayerStatistics
             UNION
             SELECT player2_played_by FROM matches
             WHERE tournament_id = @tournamentId AND player2_played_by IS NOT NULL
+            UNION
+            SELECT id FROM players WHERE @tournamentId IS NULL
         ),
         totals AS (
             SELECT
@@ -139,6 +141,20 @@ internal static class PlayerStatistics
     {
         await using var command = new SqliteCommand(EntryTotalsSql + LifetimeTotalsSql, connection, tx);
         command.Parameters.AddWithValue("@tournamentId", tournamentId);
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Career totals of every player. Needed after an undo, which can remove someone from a
+    /// tournament; their matches there no longer count.
+    /// </summary>
+    public static async Task RecalculateCareersAsync(
+        SqliteConnection connection,
+        SqliteTransaction tx,
+        CancellationToken cancellationToken)
+    {
+        await using var command = new SqliteCommand(LifetimeTotalsSql, connection, tx);
+        command.Parameters.AddWithValue("@tournamentId", DBNull.Value);
         await command.ExecuteNonQueryAsync(cancellationToken);
     }
 

@@ -19,12 +19,6 @@
   <ItemGroup>
     <!-- Database package for SQLite -->
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.13" />
-    
-    <!-- Swagger/OpenAPI documentation (optional but useful) -->
-    <PackageReference Include="Swashbuckle.AspNetCore" Version="7.2.0" />
-
-    <!-- Other packages needed -->
-    <PackageReference Include="System.IO.Abstractions" Version="21.1.1" />
   </ItemGroup>
 
   <Target Name="GenerateSocketMessageTs" AfterTargets="Build" Condition="'$(SkipTypeGen)' != 'true'">

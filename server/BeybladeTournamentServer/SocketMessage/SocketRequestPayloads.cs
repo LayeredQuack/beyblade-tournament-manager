@@ -20,7 +20,8 @@ public sealed record StartTournamentRequestPayload(
     int SwissRoundsTotal,
     int TopCutSize,
     IReadOnlyList<TournamentSetupPlayer> Players,
-    bool IncludeThirdPlaceMatch = false);
+    bool IncludeThirdPlaceMatch = false,
+    int StadiumCount = 1);
 
 /// <summary>
 /// Payload for: get-players
@@ -128,14 +129,16 @@ public sealed record GenerateNextRoundRequestPayload(
 ///
 /// Edits an in-progress event. Swiss rounds cannot be reduced below the
 /// current (already generated) round. Top-cut size and 3rd-place may be
-/// changed while the event is still in Swiss.
+/// changed while the event is still in Swiss. The number of stadiums can change
+/// at any time; null leaves it as it is.
 /// </summary>
 public sealed record UpdateTournamentRequestPayload(
     long TournamentId,
     string Name,
     int SwissRoundsTotal,
     int TopCutSize,
-    bool IncludeThirdPlaceMatch);
+    bool IncludeThirdPlaceMatch,
+    int? StadiumCount = null);
 
 /// <summary>
 /// Payload for: drop-tournament-player

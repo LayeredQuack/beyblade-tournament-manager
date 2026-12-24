@@ -170,6 +170,8 @@ public sealed class TournamentLifecycleService
       throw new ArgumentException("At least 2 players are required.");
     }
 
+    TournamentEditService.ValidateStadiumCount(request.StadiumCount);
+
     var playerCount = request.Players.Count;
     var normalizedRequest = request.TopCutSize > playerCount
         ? request with { SwissRoundsTotal = 0, TopCutSize = playerCount }
@@ -271,10 +273,10 @@ public sealed class TournamentLifecycleService
           """
           INSERT INTO tournaments (
               name, status, swiss_rounds_total, current_round, top_cut_size,
-              include_third_place_match, should_post_rest_updates, external_tournament_id)
+              include_third_place_match, should_post_rest_updates, external_tournament_id, stadium_count)
           VALUES (
               @name, @status, @swissRounds, 1, @topCutSize,
-              @includeThirdPlaceMatch, @shouldPostRestUpdates, @externalTournamentId);
+              @includeThirdPlaceMatch, @shouldPostRestUpdates, @externalTournamentId, @stadiumCount);
           SELECT last_insert_rowid();
           """,
           connection,
@@ -290,6 +292,8 @@ public sealed class TournamentLifecycleService
         insertTournamentCmd.Parameters.AddWithValue("@shouldPostRestUpdates", restMetadata is null ? 0 : 1);
         insertTournamentCmd.Parameters.AddWithValue(
             "@externalTournamentId", (object?)restMetadata?.ExternalTournamentId ?? DBNull.Value);
+
+        insertTournamentCmd.Parameters.AddWithValue("@stadiumCount", request.StadiumCount);
 
         var insertedTournamentId = await insertTournamentCmd.ExecuteScalarAsync(cancellationToken);
         tournamentId = Convert.ToInt64(insertedTournamentId);
@@ -342,6 +346,7 @@ public sealed class TournamentLifecycleService
           tournamentId,
           plannedMatches,
           cancellationToken);
+      await StadiumAssigner.AssignAsync(connection, tx, tournamentId, cancellationToken);
 
       await tx.CommitAsync(cancellationToken);
 

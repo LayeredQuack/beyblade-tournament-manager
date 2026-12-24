@@ -1,33 +1,15 @@
 using System.Diagnostics;
-using BeybladeTournamentServer.Data;
+using BeybladeTournamentServer.Access;
 using BeybladeTournamentServer.Hosting;
 using BeybladeTournamentServer.Integration;
 using BeybladeTournamentServer.Realtime;
 using BeybladeTournamentServer.Services;
-using BeybladeTournamentServer.TournamentLogic;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// ========== Tournament rules and storage ==========
-builder.Services.AddSingleton<DatabaseInitializer>();
-builder.Services.AddSingleton<TournamentFormatPlanner>();
-builder.Services.AddSingleton<SwissPairingEngine>();
-builder.Services.AddSingleton<SingleEliminationBracketEngine>();
-builder.Services.AddSingleton<TournamentProgression>();
-builder.Services.AddSingleton<TournamentDbAccess>();
-builder.Services.AddSingleton<TournamentQueryService>();
-builder.Services.AddSingleton<TournamentLifecycleService>();
-builder.Services.AddSingleton<MatchResultService>();
-builder.Services.AddSingleton<MatchBeybladesService>();
-builder.Services.AddSingleton<RoundProgressionService>();
-builder.Services.AddSingleton<TournamentEditService>();
-builder.Services.AddSingleton<PlayerDirectoryService>();
-builder.Services.AddSingleton<ProfilePictureStorage>();
+builder.Services.AddTournamentServices();
 
-// ========== Live updates and QuackStudio ==========
-builder.Services.AddTournamentSocket();
-builder.Services.AddSingleton<RestTargetSettingsService>();
-builder.Services.AddSingleton<TournamentRestOutboxService>();
+// ========== Sending results to QuackStudio ==========
 builder.Services.AddHttpClient("TournamentManagerRest", client => client.Timeout = TimeSpan.FromSeconds(15));
 builder.Services.AddHostedService<RestNotificationDispatcher>();
 
@@ -38,17 +20,7 @@ builder.Services.AddCors(options =>
 var app = builder.Build();
 
 // ========== Prepare saved data ==========
-var stopping = app.Lifetime.ApplicationStopping;
-await app.Services.GetRequiredService<DatabaseInitializer>().InitializeAsync(stopping);
-
-// Rebuild any missing REST notifications from persisted REST-linked tournament state.
-var restOutbox = app.Services.GetRequiredService<TournamentRestOutboxService>();
-var restTournaments = await app.Services.GetRequiredService<TournamentQueryService>()
-    .GetRestLinkedTournamentsAsync(stopping);
-foreach (var restTournament in restTournaments)
-{
-    await restOutbox.QueueSnapshotAsync(restTournament, stopping);
-}
+await app.Services.GetRequiredService<SavedDataPreparation>().PrepareAsync(app.Lifetime.ApplicationStopping);
 
 // ========== HTTP and WebSocket endpoints ==========
 app.UseCors();
@@ -60,6 +32,7 @@ app.UseWebSockets(new WebSocketOptions
 });
 
 app.MapProfilePictures();
+app.MapBackupDownloads();
 app.MapTournamentRest();
 app.MapTournamentSocket();
 app.UseAngularApp();
@@ -73,6 +46,16 @@ var browserUrl = $"http://localhost:{port}";
 Console.WriteLine();
 Console.WriteLine($"Beyblade Tournament Manager v{ServerVersion.Read()} is running.");
 Console.WriteLine($"Open your browser at: {browserUrl}");
+foreach (var url in HostComputer.JoinUrls(port))
+{
+    Console.WriteLine($"Players on the same network: {url}");
+}
+
+if (!app.Services.GetRequiredService<OperatorAccess>().IsPinSet)
+{
+    Console.WriteLine("No operator PIN yet: open the app on this computer and set one from the cog.");
+}
+
 Console.WriteLine("Press Ctrl+C to stop the server.");
 
 if (app.Configuration.GetValue("OpenBrowser", true))

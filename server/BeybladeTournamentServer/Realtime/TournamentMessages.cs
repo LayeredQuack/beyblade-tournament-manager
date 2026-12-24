@@ -1,3 +1,4 @@
+using BeybladeTournamentServer.Access;
 using BeybladeTournamentServer.Integration;
 using BeybladeTournamentServer.Services;
 using BeybladeTournamentServer.SocketMessage;
@@ -14,6 +15,9 @@ public sealed class TournamentMessages : ISocketMessageModule
     private readonly RoundProgressionService _progression;
     private readonly TournamentEditService _edits;
     private readonly TournamentRestOutboxService _restOutbox;
+    private readonly ChangeLogService _changeLog;
+    private readonly TournamentChangeRecorder _recorder;
+    private readonly OperatorAccess _access;
 
     public TournamentMessages(
         TournamentQueryService query,
@@ -22,7 +26,10 @@ public sealed class TournamentMessages : ISocketMessageModule
         MatchBeybladesService matchBeyblades,
         RoundProgressionService progression,
         TournamentEditService edits,
-        TournamentRestOutboxService restOutbox)
+        TournamentRestOutboxService restOutbox,
+        ChangeLogService changeLog,
+        TournamentChangeRecorder recorder,
+        OperatorAccess access)
     {
         _query = query;
         _lifecycle = lifecycle;
@@ -31,6 +38,9 @@ public sealed class TournamentMessages : ISocketMessageModule
         _progression = progression;
         _edits = edits;
         _restOutbox = restOutbox;
+        _changeLog = changeLog;
+        _recorder = recorder;
+        _access = access;
 
         Handlers = new Dictionary<string, SocketMessageHandler>
         {
@@ -44,11 +54,21 @@ public sealed class TournamentMessages : ISocketMessageModule
             [SocketMessageTypes.SwapTournamentPlayer] = SwapPlayerAsync,
             [SocketMessageTypes.RecordMatchResult] = RecordMatchResultAsync,
             [SocketMessageTypes.UpdateMatchBeyblades] = UpdateMatchBeybladesAsync,
-            [SocketMessageTypes.GenerateNextRound] = GenerateNextRoundAsync
+            [SocketMessageTypes.GenerateNextRound] = GenerateNextRoundAsync,
+            [SocketMessageTypes.GetTournamentChanges] = GetChangesAsync,
+            [SocketMessageTypes.UndoTournamentChange] = UndoAsync
         };
     }
 
     public IReadOnlyDictionary<string, SocketMessageHandler> Handlers { get; }
+
+    public IReadOnlySet<string> PublicMessages { get; } = new HashSet<string>
+    {
+        SocketMessageTypes.GetActiveTournaments,
+        SocketMessageTypes.GetPastTournaments,
+        SocketMessageTypes.GetTournament,
+        SocketMessageTypes.GetNextMatch
+    };
 
     private async Task<SocketReply> GetActiveAsync(SocketRequest request, CancellationToken cancellationToken) =>
         new(
@@ -84,36 +104,60 @@ public sealed class TournamentMessages : ISocketMessageModule
     {
         var created = await _lifecycle.CreateTournamentAsync(
             request.Read<StartTournamentRequestPayload>(), cancellationToken);
-        var snapshot = await _query.GetTournamentAsync(created.TournamentId, cancellationToken);
+        var snapshot = (await _query.GetTournamentAsync(created.TournamentId, cancellationToken))!;
+        await _recorder.RecordStartAsync(snapshot, OperatorName(request), cancellationToken);
 
         return new SocketReply(
             SocketMessageTypes.TournamentCreated,
             created,
-            snapshot is null ? null : new TournamentChange(TournamentChangeTypeValues.TournamentCreated, snapshot));
+            new TournamentChange(TournamentChangeTypeValues.TournamentCreated, snapshot));
     }
 
-    private async Task<SocketReply> UpdateAsync(SocketRequest request, CancellationToken cancellationToken) =>
-        await ChangedAsync(
-            await _edits.UpdateTournamentAsync(request.Read<UpdateTournamentRequestPayload>(), cancellationToken),
-            TournamentChangeTypeValues.TournamentUpdated,
+    private async Task<SocketReply> UpdateAsync(SocketRequest request, CancellationToken cancellationToken)
+    {
+        var payload = request.Read<UpdateTournamentRequestPayload>();
+        var snapshot = await _recorder.RunAsync(
+            payload.TournamentId,
+            OperatorName(request),
+            () => _edits.UpdateTournamentAsync(payload, cancellationToken),
+            ChangeDescriptions.Settings,
             cancellationToken);
+        return await ChangedAsync(snapshot, TournamentChangeTypeValues.TournamentUpdated, cancellationToken);
+    }
 
-    private async Task<SocketReply> DropPlayerAsync(SocketRequest request, CancellationToken cancellationToken) =>
-        await ChangedAsync(
-            await _edits.DropPlayerAsync(request.Read<DropTournamentPlayerRequestPayload>(), cancellationToken),
-            TournamentChangeTypeValues.PlayerDropped,
+    private async Task<SocketReply> DropPlayerAsync(SocketRequest request, CancellationToken cancellationToken)
+    {
+        var payload = request.Read<DropTournamentPlayerRequestPayload>();
+        var snapshot = await _recorder.RunAsync(
+            payload.TournamentId,
+            OperatorName(request),
+            () => _edits.DropPlayerAsync(payload, cancellationToken),
+            (_, after) => ChangeDescriptions.Dropped(after, payload.EntryId),
             cancellationToken);
+        return await ChangedAsync(snapshot, TournamentChangeTypeValues.PlayerDropped, cancellationToken);
+    }
 
-    private async Task<SocketReply> SwapPlayerAsync(SocketRequest request, CancellationToken cancellationToken) =>
-        await ChangedAsync(
-            await _edits.SwapPlayerAsync(request.Read<SwapTournamentPlayerRequestPayload>(), cancellationToken),
-            TournamentChangeTypeValues.PlayerSwapped,
+    private async Task<SocketReply> SwapPlayerAsync(SocketRequest request, CancellationToken cancellationToken)
+    {
+        var payload = request.Read<SwapTournamentPlayerRequestPayload>();
+        var snapshot = await _recorder.RunAsync(
+            payload.TournamentId,
+            OperatorName(request),
+            () => _edits.SwapPlayerAsync(payload, cancellationToken),
+            (before, after) => ChangeDescriptions.Swapped(before, after, payload.EntryId),
             cancellationToken);
+        return await ChangedAsync(snapshot, TournamentChangeTypeValues.PlayerSwapped, cancellationToken);
+    }
 
     private async Task<SocketReply> RecordMatchResultAsync(SocketRequest request, CancellationToken cancellationToken)
     {
-        var snapshot = await _matchResults.RecordMatchResultAsync(
-            request.Read<RecordMatchResultRequestPayload>(), cancellationToken);
+        var payload = request.Read<RecordMatchResultRequestPayload>();
+        var snapshot = await _recorder.RunAsync(
+            payload.TournamentId,
+            OperatorName(request),
+            () => _matchResults.RecordMatchResultAsync(payload, cancellationToken),
+            (before, after) => ChangeDescriptions.Result(before, after, payload.MatchId),
+            cancellationToken);
         return await ChangedAsync(
             snapshot,
             snapshot.Tournament.Status == TournamentStatusValues.Completed
@@ -123,17 +167,29 @@ public sealed class TournamentMessages : ISocketMessageModule
     }
 
     /// <summary>QuackStudio is never told about combos, so nothing is queued for it here.</summary>
-    private async Task<SocketReply> UpdateMatchBeybladesAsync(SocketRequest request, CancellationToken cancellationToken) =>
-        SocketReply.State(
-            await _matchBeyblades.UpdateAsync(request.Read<UpdateMatchBeybladesRequestPayload>(), cancellationToken),
-            TournamentChangeTypeValues.MatchBeybladesUpdated);
+    private async Task<SocketReply> UpdateMatchBeybladesAsync(SocketRequest request, CancellationToken cancellationToken)
+    {
+        var payload = request.Read<UpdateMatchBeybladesRequestPayload>();
+        var snapshot = await _recorder.RunAsync(
+            payload.TournamentId,
+            OperatorName(request),
+            () => _matchBeyblades.UpdateAsync(payload, cancellationToken),
+            (_, after) => ChangeDescriptions.Combo(after, payload.MatchId, payload.EntryId),
+            cancellationToken);
+        return SocketReply.State(snapshot, TournamentChangeTypeValues.MatchBeybladesUpdated);
+    }
 
     private async Task<SocketReply> GenerateNextRoundAsync(SocketRequest request, CancellationToken cancellationToken)
     {
         var tournamentId = request.ReadTournamentId();
         if (tournamentId <= 0) return InvalidTournamentId();
 
-        var snapshot = await _progression.GenerateNextRoundAsync(tournamentId, cancellationToken);
+        var snapshot = await _recorder.RunAsync(
+            tournamentId,
+            OperatorName(request),
+            () => _progression.GenerateNextRoundAsync(tournamentId, cancellationToken),
+            (_, _) => "Moved on to the next round",
+            cancellationToken);
         return await ChangedAsync(
             snapshot,
             snapshot.Tournament.Status switch
@@ -144,6 +200,22 @@ public sealed class TournamentMessages : ISocketMessageModule
             },
             cancellationToken);
     }
+
+    private async Task<SocketReply> GetChangesAsync(SocketRequest request, CancellationToken cancellationToken) =>
+        new(
+            SocketMessageTypes.TournamentChangesLoaded,
+            await _changeLog.GetAsync(request.Read<GetTournamentChangesRequestPayload>().TournamentId, cancellationToken));
+
+    private async Task<SocketReply> UndoAsync(SocketRequest request, CancellationToken cancellationToken)
+    {
+        var payload = request.Read<UndoTournamentChangeRequestPayload>();
+        var snapshot = await _recorder.UndoAsync(
+            payload.TournamentId, payload.ChangeId, OperatorName(request), cancellationToken);
+        return await ChangedAsync(snapshot, TournamentChangeTypeValues.ChangeUndone, cancellationToken);
+    }
+
+    private string OperatorName(SocketRequest request) =>
+        _access.FindOperator(request.Client.OperatorToken) ?? "Operator";
 
     /// <summary>Queues any QuackStudio notifications for a saved change, then announces it.</summary>
     private async Task<SocketReply> ChangedAsync(

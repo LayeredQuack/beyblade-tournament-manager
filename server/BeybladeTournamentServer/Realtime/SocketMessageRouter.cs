@@ -1,15 +1,19 @@
 using System.Text.Json;
+using BeybladeTournamentServer.Access;
 using BeybladeTournamentServer.Services;
 
 namespace BeybladeTournamentServer.Realtime;
 
 /// <summary>
-/// Finds the handler for each client message, then sends its reply and announces its change.
+/// Finds the handler for each client message, checks that the client may send it, then sends its reply and announces its change.
 /// All problems reach the client as an error reply with a stable code.
 /// </summary>
 public sealed class SocketMessageRouter
 {
-    private readonly Dictionary<string, SocketMessageHandler> _handlers;
+    public const string OperatorOnly = "OPERATOR_ONLY";
+
+    private readonly Dictionary<string, (SocketMessageHandler Handler, bool IsPublic)> _handlers;
+    private readonly OperatorAccess _access;
     private readonly WebSocketConnectionManager _connections;
     private readonly TournamentBroadcaster _broadcaster;
     private readonly ILogger<SocketMessageRouter> _logger;
@@ -21,12 +25,16 @@ public sealed class SocketMessageRouter
 
     public SocketMessageRouter(
         IEnumerable<ISocketMessageModule> modules,
+        OperatorAccess access,
         WebSocketConnectionManager connections,
         TournamentBroadcaster broadcaster,
         ILogger<SocketMessageRouter> logger)
     {
-        _handlers = new Dictionary<string, SocketMessageHandler>(
-            modules.SelectMany(module => module.Handlers), StringComparer.OrdinalIgnoreCase);
+        _handlers = modules
+            .SelectMany(module => module.Handlers.Select(entry =>
+                (entry.Key, entry.Value, IsPublic: module.PublicMessages.Contains(entry.Key))))
+            .ToDictionary(item => item.Key, item => (item.Value, item.IsPublic), StringComparer.OrdinalIgnoreCase);
+        _access = access;
         _connections = connections;
         _broadcaster = broadcaster;
         _logger = logger;
@@ -35,7 +43,7 @@ public sealed class SocketMessageRouter
     /// <param name="disconnected">Cancels waiting and replying, but never a request that has started.</param>
     /// <param name="stopping">Cancels the request itself, when the server shuts down.</param>
     public async Task RouteAsync(
-        Guid connectionId,
+        ClientSession client,
         string message,
         CancellationToken disconnected,
         CancellationToken stopping)
@@ -45,8 +53,8 @@ public sealed class SocketMessageRouter
         {
             // Once started, a request runs to completion even if this browser disconnects,
             // so the result is saved and every other screen hears about it.
-            var response = await HandleAsync(connectionId, message, stopping);
-            await _connections.SendAsync(connectionId, response, disconnected);
+            var response = await HandleAsync(client, message, stopping);
+            await _connections.SendAsync(client.ConnectionId, response, disconnected);
         }
         finally
         {
@@ -54,16 +62,16 @@ public sealed class SocketMessageRouter
         }
     }
 
-    private async Task<string> HandleAsync(Guid connectionId, string message, CancellationToken cancellationToken)
+    private async Task<string> HandleAsync(ClientSession client, string message, CancellationToken cancellationToken)
     {
         Guid? requestId = null;
 
         try
         {
-            var request = SocketRequest.Parse(message);
+            var request = SocketRequest.Parse(message, client);
             requestId = request.RequestId;
 
-            if (request.Type is null || !_handlers.TryGetValue(request.Type, out var handler))
+            if (request.Type is null || !_handlers.TryGetValue(request.Type, out var route))
             {
                 return SocketJson.Error(
                     "UNSUPPORTED_MESSAGE_TYPE",
@@ -71,10 +79,20 @@ public sealed class SocketMessageRouter
                     requestId);
             }
 
-            var reply = await handler(request, cancellationToken);
+            if (!route.IsPublic && _access.FindOperator(client.OperatorToken) is null)
+            {
+                return SocketJson.Error(OperatorOnly, "Log in as the operator to do this.", requestId);
+            }
+
+            var reply = await route.Handler(request, cancellationToken);
             if (reply.Change is { } change)
             {
-                await _broadcaster.AnnounceAsync(change, connectionId, cancellationToken);
+                await _broadcaster.AnnounceAsync(change, client.ConnectionId, cancellationToken);
+            }
+
+            if (reply.Notice is { } notice)
+            {
+                await _broadcaster.SendAsync(notice, client.ConnectionId, cancellationToken);
             }
 
             return SocketJson.Message(reply.Type, reply.Payload, requestId);

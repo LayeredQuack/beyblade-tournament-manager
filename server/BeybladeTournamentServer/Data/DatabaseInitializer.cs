@@ -39,6 +39,7 @@ public class DatabaseInitializer
                 include_third_place_match INTEGER NOT NULL DEFAULT 0,
                 should_post_rest_updates INTEGER NOT NULL DEFAULT 0,
                 external_tournament_id TEXT NULL,
+                stadium_count INTEGER NOT NULL DEFAULT 1,
                 created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
                 completed_at TEXT NULL
             );
@@ -84,6 +85,7 @@ public class DatabaseInitializer
                 player2_beyblades TEXT NOT NULL DEFAULT '',
                 player1_played_by INTEGER NULL REFERENCES players(id),
                 player2_played_by INTEGER NULL REFERENCES players(id),
+                stadium INTEGER NULL,
                 is_completed INTEGER NOT NULL DEFAULT 0,
                 completed_at TEXT NULL,
                 FOREIGN KEY (tournament_id) REFERENCES tournaments(id) ON DELETE CASCADE,
@@ -91,6 +93,21 @@ public class DatabaseInitializer
                 FOREIGN KEY (player2_entry_id) REFERENCES tournament_entries(id),
                 FOREIGN KEY (winner_entry_id) REFERENCES tournament_entries(id)
             );
+
+            CREATE TABLE IF NOT EXISTS tournament_changes (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                tournament_id INTEGER NOT NULL,
+                created_at TEXT NOT NULL,
+                operator_name TEXT NOT NULL,
+                description TEXT NOT NULL,
+                before_json TEXT NULL,
+                undone_at TEXT NULL,
+                undone_by TEXT NULL,
+                FOREIGN KEY (tournament_id) REFERENCES tournaments(id) ON DELETE CASCADE
+            );
+
+            CREATE INDEX IF NOT EXISTS ix_tournament_changes_tournament
+                ON tournament_changes(tournament_id, id);
 
             CREATE TABLE IF NOT EXISTS player_lifetime_stats (
                 player_id INTEGER PRIMARY KEY,
@@ -127,8 +144,27 @@ public class DatabaseInitializer
         await EnsureMatchBeybladesColumnsAsync(connection, cancellationToken);
         await EnsureMatchPlayedByColumnsAsync(connection, cancellationToken);
         await EnsureRestIntegrationSchemaAsync(connection, cancellationToken);
+        await EnsureColumnAsync(connection, "tournaments", "stadium_count", "INTEGER NOT NULL DEFAULT 1", cancellationToken);
+        await EnsureColumnAsync(connection, "matches", "stadium", "INTEGER NULL", cancellationToken);
 
         _logger.LogInformation("SQLite tournament database initialized successfully.");
+    }
+
+    private static async Task EnsureColumnAsync(
+        SqliteConnection connection,
+        string table,
+        string column,
+        string definition,
+        CancellationToken cancellationToken)
+    {
+        await using var find = new SqliteCommand(
+            "SELECT COUNT(*) FROM pragma_table_info(@table) WHERE name = @column COLLATE NOCASE;", connection);
+        find.Parameters.AddWithValue("@table", table);
+        find.Parameters.AddWithValue("@column", column);
+        if (Convert.ToInt32(await find.ExecuteScalarAsync(cancellationToken)) > 0) return;
+
+        await using var add = new SqliteCommand($"ALTER TABLE {table} ADD COLUMN {column} {definition};", connection);
+        await add.ExecuteNonQueryAsync(cancellationToken);
     }
 
     private static async Task EnsureIncludeThirdPlaceMatchColumnAsync(

@@ -18,7 +18,8 @@ public sealed record TournamentSummary(
     DateTimeOffset? CompletedAt,
     bool IncludeThirdPlaceMatch = false,
     string? ChampionName = null,
-    bool ShouldPostRestUpdates = false);
+    bool ShouldPostRestUpdates = false,
+    int StadiumCount = 1);
 
 /// <summary>
 /// A player registered in one specific tournament.
@@ -62,6 +63,7 @@ public sealed record TournamentStanding(
 ///
 /// Player2 is null for a bye.
 /// WinnerEntryId is null until a normal match is completed.
+/// Stadium is where it is (or was) played; QueuePosition counts from 1 while it waits for one.
 /// </summary>
 public sealed record TournamentMatch(
     long Id,
@@ -84,7 +86,9 @@ public sealed record TournamentMatch(
     int Player2TwoPointFinishes = 0,
     int Player2OnePointFinishes = 0,
     string Player1Beyblades = "",
-    string Player2Beyblades = "");
+    string Player2Beyblades = "",
+    int? Stadium = null,
+    int? QueuePosition = null);
 
 /// <summary>
 /// Full tournament view used by the tournament management screen,

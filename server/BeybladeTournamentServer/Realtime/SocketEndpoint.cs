@@ -1,5 +1,6 @@
 using System.Net.WebSockets;
 using System.Text;
+using BeybladeTournamentServer.Access;
 using BeybladeTournamentServer.Hosting;
 using BeybladeTournamentServer.Integration;
 using BeybladeTournamentServer.Services;
@@ -19,6 +20,7 @@ public static class SocketEndpoint
             .AddSingleton<ISocketMessageModule, TournamentMessages>()
             .AddSingleton<ISocketMessageModule, PlayerMessages>()
             .AddSingleton<ISocketMessageModule, RestTargetMessages>()
+            .AddSingleton<ISocketMessageModule, OperatorMessages>()
             .AddSingleton<SocketMessageRouter>();
 
     public static void MapTournamentSocket(this WebApplication app) =>
@@ -26,13 +28,15 @@ public static class SocketEndpoint
             HttpContext context,
             WebSocketConnectionManager connections,
             SocketMessageRouter router,
+            OperatorAccess access,
             RestTargetSettingsService restTarget) =>
-            AcceptAsync(context, connections, router, restTarget, app.Logger, app.Lifetime.ApplicationStopping));
+            AcceptAsync(context, connections, router, access, restTarget, app.Logger, app.Lifetime.ApplicationStopping));
 
     private static async Task AcceptAsync(
         HttpContext context,
         WebSocketConnectionManager connections,
         SocketMessageRouter router,
+        OperatorAccess access,
         RestTargetSettingsService restTarget,
         ILogger logger,
         CancellationToken stopping)
@@ -49,14 +53,17 @@ public static class SocketEndpoint
         // Stop listening when the server shuts down; otherwise it waits for every open browser.
         using var listening = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, stopping);
         var connectionId = connections.Register(webSocket);
+        var client = new ClientSession(
+            connectionId,
+            context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            HostComputer.IsSource(context));
         try
         {
-            await GreetAsync(connections, connectionId, restTarget, listening.Token);
+            await GreetAsync(connections, client, access, restTarget, context.Connection.LocalPort, listening.Token);
 
             while (await ReceiveTextAsync(webSocket, logger, listening.Token) is { } message)
             {
-                logger.LogInformation("Received from Angular: {Message}", message);
-                await router.RouteAsync(connectionId, message, listening.Token, stopping);
+                await router.RouteAsync(client, message, listening.Token, stopping);
             }
         }
         catch (OperationCanceledException) when (listening.IsCancellationRequested)
@@ -75,23 +82,31 @@ public static class SocketEndpoint
 
     private static async Task GreetAsync(
         WebSocketConnectionManager connections,
-        Guid connectionId,
+        ClientSession client,
+        OperatorAccess access,
         RestTargetSettingsService restTarget,
+        int port,
         CancellationToken cancellationToken)
     {
         await connections.SendAsync(
-            connectionId,
-            SocketJson.Message(SocketMessageTypes.ServerVersion, new ServerVersionResponsePayload(ServerVersion.Read())),
+            client.ConnectionId,
+            SocketJson.Message(
+                SocketMessageTypes.ServerVersion,
+                new ServerVersionResponsePayload(ServerVersion.Read(), HostComputer.JoinUrls(port))),
             cancellationToken);
 
         // Publish the effective REST destination. This comes from appsettings.json
         // unless the browser has a saved per-user override to apply afterward.
         var target = restTarget.Current;
         await connections.SendAsync(
-            connectionId,
+            client.ConnectionId,
             SocketJson.Message(
                 SocketMessageTypes.RestTargetUpdated,
                 new RestTargetUpdatedResponsePayload(target.Ip, target.Port)),
+            cancellationToken);
+        await connections.SendAsync(
+            client.ConnectionId,
+            SocketJson.Message(SocketMessageTypes.AccessState, OperatorMessages.Describe(access, client)),
             cancellationToken);
     }
 

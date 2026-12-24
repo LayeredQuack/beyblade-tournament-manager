@@ -1,3 +1,4 @@
+using BeybladeTournamentServer.Access;
 using BeybladeTournamentServer.Services;
 using Microsoft.Extensions.FileProviders;
 
@@ -16,7 +17,7 @@ public static class ProfilePictureEndpoints
             RequestPath = "/uploads"
         });
 
-        app.MapPost("/api/uploads/profile-picture", UploadAsync).DisableAntiforgery();
+        app.MapPost("/api/uploads/profile-picture", UploadAsync).DisableAntiforgery().RequireOperator();
     }
 
     private static async Task<IResult> UploadAsync(

@@ -29,6 +29,20 @@ public static class SocketMessageTypes
     public const string DropTournamentPlayer = "drop-tournament-player";
     public const string SwapTournamentPlayer = "swap-tournament-player";
 
+    public const string GetBladerProfile = "get-blader-profile";
+
+    public const string OperatorLogin = "operator-login";
+    public const string OperatorResume = "operator-resume";
+    public const string OperatorLogout = "operator-logout";
+    public const string SetOperatorPin = "set-operator-pin";
+
+    public const string GetTournamentChanges = "get-tournament-changes";
+    public const string UndoTournamentChange = "undo-tournament-change";
+
+    public const string GetBackups = "get-backups";
+    public const string CreateBackup = "create-backup";
+    public const string RestoreBackup = "restore-backup";
+
     // Server-to-client responses.
     public const string TournamentCreated = "tournament-created";
     public const string TournamentState = "tournament-state";
@@ -42,7 +56,16 @@ public static class SocketMessageTypes
 
     public const string NextMatchLoaded = "next-match-loaded";
 
-    // Server-to-client broadcast event.
+    public const string BladerProfileLoaded = "blader-profile-loaded";
+    public const string AccessState = "access-state";
+    public const string OperatorLoggedIn = "operator-logged-in";
+    public const string TournamentChangesLoaded = "tournament-changes-loaded";
+    public const string BackupsLoaded = "backups-loaded";
+
+    // Server-to-client broadcast events.
+    public const string DataRestored = "data-restored";
+    /// <summary>The PIN changed: every client asks again what it may do.</summary>
+    public const string AccessChanged = "access-changed";
     public const string TournamentChanged = "tournament-changed";
 
     // Server-to-client error.

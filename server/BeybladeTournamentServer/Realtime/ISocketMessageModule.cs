@@ -10,4 +10,7 @@ public delegate Task<SocketReply> SocketMessageHandler(SocketRequest request, Ca
 public interface ISocketMessageModule
 {
     IReadOnlyDictionary<string, SocketMessageHandler> Handlers { get; }
+
+    /// <summary>Messages anyone may send. Everything not listed here needs a logged-in operator.</summary>
+    IReadOnlySet<string> PublicMessages => new HashSet<string>();
 }

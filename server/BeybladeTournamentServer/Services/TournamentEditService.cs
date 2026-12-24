@@ -12,6 +12,7 @@ namespace BeybladeTournamentServer.Services;
 public sealed class TournamentEditService
 {
   private const int MaxNameLength = 32;
+  private const int MaxStadiums = 32;
   private static readonly Regex UsernameRegex = new("^[a-z0-9_.-]+$", RegexOptions.Compiled);
   private static readonly Regex DisplayNameRegex = new("^[A-Za-z0-9 _.-]+$", RegexOptions.Compiled);
 
@@ -30,6 +31,14 @@ public sealed class TournamentEditService
     _queryService = queryService;
     _roundProgression = roundProgression;
     _logger = logger;
+  }
+
+  internal static void ValidateStadiumCount(int stadiumCount)
+  {
+    if (stadiumCount is < 1 or > MaxStadiums)
+    {
+      throw new ArgumentException($"The number of stadiums must be between 1 and {MaxStadiums}.");
+    }
   }
 
   public async Task<TournamentSnapshot> UpdateTournamentAsync(
@@ -66,6 +75,8 @@ public sealed class TournamentEditService
     {
       throw new ArgumentException("Top cut size must be zero or at least two.");
     }
+
+    if (request.StadiumCount is { } stadiumCount) ValidateStadiumCount(stadiumCount);
 
     await using var connection = await _db.OpenConnectionAsync(cancellationToken);
     await using var tx = await TournamentDbAccess.BeginTransactionAsync(connection, cancellationToken);
@@ -147,7 +158,8 @@ public sealed class TournamentEditService
           SET name = @name,
               swiss_rounds_total = @swissRounds,
               top_cut_size = @topCutSize,
-              include_third_place_match = @includeThirdPlace
+              include_third_place_match = @includeThirdPlace,
+              stadium_count = COALESCE(@stadiumCount, stadium_count)
           WHERE id = @tournamentId;
           """,
           connection,
@@ -157,9 +169,12 @@ public sealed class TournamentEditService
         updateCmd.Parameters.AddWithValue("@swissRounds", nextSwiss);
         updateCmd.Parameters.AddWithValue("@topCutSize", nextTopCut);
         updateCmd.Parameters.AddWithValue("@includeThirdPlace", nextThirdPlace ? 1 : 0);
+        updateCmd.Parameters.AddWithValue("@stadiumCount", (object?)request.StadiumCount ?? DBNull.Value);
         updateCmd.Parameters.AddWithValue("@tournamentId", request.TournamentId);
         await updateCmd.ExecuteNonQueryAsync(cancellationToken);
       }
+
+      await StadiumAssigner.AssignAsync(connection, tx, request.TournamentId, cancellationToken);
 
       await tx.CommitAsync(cancellationToken);
     }

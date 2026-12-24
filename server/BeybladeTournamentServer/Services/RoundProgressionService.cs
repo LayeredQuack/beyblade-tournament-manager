@@ -56,6 +56,8 @@ public sealed class RoundProgressionService
           throw new InvalidOperationException(TournamentProgression.NothingToGenerate);
       }
 
+      await StadiumAssigner.AssignAsync(connection, tx, tournamentId, cancellationToken);
+
       await tx.CommitAsync(cancellationToken);
     }
     catch
@@ -85,9 +87,11 @@ public sealed class RoundProgressionService
       var step = await AdvanceOnceAsync(connection, tx, tournamentId, cancellationToken);
       if (step is not ProgressionStep.StartRound)
       {
-        return;
+        break;
       }
     }
+
+    await StadiumAssigner.AssignAsync(connection, tx, tournamentId, cancellationToken);
   }
 
   /// <summary>

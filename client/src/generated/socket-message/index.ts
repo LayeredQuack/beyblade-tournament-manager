@@ -39,6 +39,7 @@ export const TournamentChangeTypeValues = {
   matchBeybladesUpdated: 'match-beyblades-updated',
   playerDropped: 'player-dropped',
   playerSwapped: 'player-swapped',
+  changeUndone: 'change-undone',
 } as const;
 
 export type TournamentChangeTypeValuesValue = (typeof TournamentChangeTypeValues)[keyof typeof TournamentChangeTypeValues];
@@ -60,6 +61,16 @@ export const SocketMessageTypes = {
   updateTournament: 'update-tournament',
   dropTournamentPlayer: 'drop-tournament-player',
   swapTournamentPlayer: 'swap-tournament-player',
+  getBladerProfile: 'get-blader-profile',
+  operatorLogin: 'operator-login',
+  operatorResume: 'operator-resume',
+  operatorLogout: 'operator-logout',
+  setOperatorPin: 'set-operator-pin',
+  getTournamentChanges: 'get-tournament-changes',
+  undoTournamentChange: 'undo-tournament-change',
+  getBackups: 'get-backups',
+  createBackup: 'create-backup',
+  restoreBackup: 'restore-backup',
   tournamentCreated: 'tournament-created',
   tournamentState: 'tournament-state',
   playersLoaded: 'players-loaded',
@@ -68,6 +79,13 @@ export const SocketMessageTypes = {
   pastTournamentsLoaded: 'past-tournaments-loaded',
   activeTournamentsLoaded: 'active-tournaments-loaded',
   nextMatchLoaded: 'next-match-loaded',
+  bladerProfileLoaded: 'blader-profile-loaded',
+  accessState: 'access-state',
+  operatorLoggedIn: 'operator-logged-in',
+  tournamentChangesLoaded: 'tournament-changes-loaded',
+  backupsLoaded: 'backups-loaded',
+  dataRestored: 'data-restored',
+  accessChanged: 'access-changed',
   tournamentChanged: 'tournament-changed',
   error: 'error',
   serverVersion: 'server-version',
@@ -75,6 +93,125 @@ export const SocketMessageTypes = {
 } as const;
 
 export type SocketMessageTypesValue = (typeof SocketMessageTypes)[keyof typeof SocketMessageTypes];
+
+export interface GetBladerProfileRequestPayload {
+  playerId: number;
+}
+
+export interface FinishTotals {
+  threePoint: number;
+  twoPoint: number;
+  onePoint: number;
+}
+
+export interface HeadToHeadRecord {
+  opponentId: number;
+  opponentName: string;
+  opponentPictureUrl: string | null;
+  wins: number;
+  losses: number;
+  pointsGiven: number;
+  pointsReceived: number;
+}
+
+export interface ComboRecord {
+  combo: string;
+  wins: number;
+  losses: number;
+}
+
+export interface BladerTournamentResult {
+  tournamentId: number;
+  tournamentName: string;
+  createdAt: string;
+  playerCount: number;
+  placement: number | null;
+  isChampion: boolean;
+  wins: number;
+  losses: number;
+}
+
+export interface BladerProfileLoadedResponsePayload {
+  player: PlayerListItem;
+  finishes: FinishTotals;
+  opponents: HeadToHeadRecord[];
+  combos: ComboRecord[];
+  tournaments: BladerTournamentResult[];
+}
+
+export interface OperatorLoginRequestPayload {
+  pin: string;
+  name: string | null;
+}
+
+export interface OperatorResumeRequestPayload {
+  token: string;
+}
+
+export interface SetOperatorPinRequestPayload {
+  pin: string;
+  name: string | null;
+}
+
+export interface AccessStateResponsePayload {
+  isOperator: boolean;
+  operatorName: string | null;
+  isPinSet: boolean;
+  canSetPin: boolean;
+}
+
+export interface OperatorLoggedInResponsePayload {
+  token: string;
+  access: AccessStateResponsePayload;
+}
+
+export interface AccessChangedResponsePayload {
+  isPinSet: boolean;
+}
+
+export interface GetTournamentChangesRequestPayload {
+  tournamentId: number;
+}
+
+export interface UndoTournamentChangeRequestPayload {
+  tournamentId: number;
+  changeId: number;
+}
+
+export interface TournamentChangeEntry {
+  id: number;
+  createdAt: string;
+  operatorName: string;
+  description: string;
+  canUndo: boolean;
+  undoneAt: string | null;
+  undoneBy: string | null;
+}
+
+export interface TournamentChangesLoadedResponsePayload {
+  tournamentId: number;
+  changes: TournamentChangeEntry[];
+}
+
+export interface BackupInfo {
+  fileName: string;
+  label: string;
+  createdAt: string;
+  sizeBytes: number;
+}
+
+export interface RestoreBackupRequestPayload {
+  fileName: string;
+}
+
+export interface BackupsLoadedResponsePayload {
+  folder: string;
+  backups: BackupInfo[];
+}
+
+export interface DataRestoredResponsePayload {
+  label: string;
+}
 
 export interface PlayerProfile {
   id: number;
@@ -118,6 +255,7 @@ export interface StartTournamentRequestPayload {
   topCutSize: number;
   players: TournamentSetupPlayer[];
   includeThirdPlaceMatch: boolean;
+  stadiumCount: number;
 }
 
 export interface GetPlayersRequestPayload {
@@ -196,6 +334,7 @@ export interface UpdateTournamentRequestPayload {
   swissRoundsTotal: number;
   topCutSize: number;
   includeThirdPlaceMatch: boolean;
+  stadiumCount: number | null;
 }
 
 export interface DropTournamentPlayerRequestPayload {
@@ -269,6 +408,7 @@ export interface SocketErrorResponsePayload {
 
 export interface ServerVersionResponsePayload {
   version: string;
+  joinUrls: string[];
 }
 
 export interface RestTargetUpdatedResponsePayload {
@@ -289,6 +429,7 @@ export interface TournamentSummary {
   includeThirdPlaceMatch: boolean;
   championName: string | null;
   shouldPostRestUpdates: boolean;
+  stadiumCount: number;
 }
 
 export interface TournamentPlayer {
@@ -341,6 +482,8 @@ export interface TournamentMatch {
   player2OnePointFinishes: number;
   player1Beyblades: string;
   player2Beyblades: string;
+  stadium: number | null;
+  queuePosition: number | null;
 }
 
 export interface TournamentSnapshot {

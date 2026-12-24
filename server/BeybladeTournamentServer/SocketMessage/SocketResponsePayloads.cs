@@ -84,8 +84,11 @@ public sealed record SocketErrorResponsePayload(
     string Code,
     string Message,
     IReadOnlyDictionary<string, IReadOnlyList<string>>? Details);
-/// <summary>Payload for the server-version message sent immediately after a client connects.</summary>
-public sealed record ServerVersionResponsePayload(string Version);
+/// <summary>
+/// Payload for the server-version message sent immediately after a client connects.
+/// JoinUrls are addresses that other devices on the network can open.
+/// </summary>
+public sealed record ServerVersionResponsePayload(string Version, IReadOnlyList<string> JoinUrls);
 
 /// <summary>Payload for: rest-target-updated</summary>
 public sealed record RestTargetUpdatedResponsePayload(string Ip, int Port);

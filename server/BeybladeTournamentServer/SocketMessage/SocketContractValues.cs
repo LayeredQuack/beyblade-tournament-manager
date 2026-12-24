@@ -50,4 +50,5 @@ public static class TournamentChangeTypeValues
     public const string MatchBeybladesUpdated = "match-beyblades-updated";
     public const string PlayerDropped = "player-dropped";
     public const string PlayerSwapped = "player-swapped";
+    public const string ChangeUndone = "change-undone";
 }

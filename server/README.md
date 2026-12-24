@@ -133,14 +133,15 @@ Records or **corrects** a completed match (`RecordMatchResultRequestPayload`).
 2. Winner = side with more points.
 3. Update the match row (points, six finish columns, winner, `is_completed`, `completed_at`).
 4. Correcting a knockout winner after the next round was drawn rewinds that round, if none of it has been played.
-5. `PlayerStatistics` recalculates standings and career totals.
-6. Commit, then return a fresh snapshot from `TournamentQueryService`.
+5. In a top-cut match, both players' elimination is worked out again: out if they dropped or lost any completed top-cut match.
+6. `PlayerStatistics` recalculates standings and career totals.
+7. Commit, then return a fresh snapshot from `TournamentQueryService`.
 
 After the score is written, this service calls `RoundProgressionService.TryAdvanceIfRoundCompleteAsync` **on the same transaction**. If that was the last unfinished match of the round, the snapshot returned to the client already includes the next Swiss round, a seeded top-cut bracket, or `status = Completed`.
 
 ### `PlayerStatistics`
 
-Rebuilds wins, losses, byes, points, finishes and elimination from the match records, for the event's entries and for the career totals of everyone in it. Nothing is added or subtracted along the way, so the numbers cannot drift. A player is eliminated if they dropped, missed the cut, or lost any completed top-cut match.
+Rebuilds wins, losses, byes, points and finishes from the match records, for the event's entries and for the career totals of everyone in it. Nothing is added or subtracted along the way, so the numbers cannot drift.
 
 A finished match counts for whoever actually played it: when a player is swapped out, `matches.player1_played_by` / `player2_played_by` keep their finished matches on their own career record.
 

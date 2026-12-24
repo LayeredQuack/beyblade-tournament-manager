@@ -353,7 +353,7 @@ export function toBackendScoreOrder(
   throw new Error(`Bracket match ${match.id} no longer matches its persisted participants.`);
 }
 
-export function applyByes(state: BracketState): BracketState {
+function applyByes(state: BracketState): BracketState {
   const first = state.rounds[0];
   if (!first) {
     return state;
@@ -418,7 +418,7 @@ function semifinalLosers(state: BracketState): Array<BracketPlayer | null> {
   });
 }
 
-export function advanceWinner(
+function advanceWinner(
   state: BracketState,
   match: BracketMatch,
   winner: BracketPlayer | null,
@@ -455,7 +455,7 @@ export function advanceWinner(
   return state;
 }
 
-export function applyMatchResult(
+function applyMatchResult(
   state: BracketState,
   matchId: string,
   scoreA: number | null,
@@ -494,60 +494,4 @@ export function applyMatchResult(
   const winner = side === 'A' ? match.slotA.player : match.slotB.player;
   advanceWinner(state, match, winner);
   return { state, match, winner };
-}
-
-export function resetMatch(state: BracketState, matchId: string): BracketState {
-  const all: BracketMatch[] = [
-    ...state.rounds.flatMap((r) => r.matches),
-    ...(state.thirdPlace ? [state.thirdPlace] : []),
-  ];
-  const match = all.find((m) => m.id === matchId);
-  if (!match) {
-    return state;
-  }
-
-  const dest = destinationFor(state, match);
-  if (dest?.next.locked) {
-    return state;
-  }
-
-  match.locked = false;
-  match.slotA.isWinner = false;
-  match.slotB.isWinner = false;
-  match.slotA.isLoser = false;
-  match.slotB.isLoser = false;
-  match.slotA.score = null;
-  match.slotB.score = null;
-
-  if (dest) {
-    const slot = dest.slot === 'A' ? dest.next.slotA : dest.next.slotB;
-    slot.player = null;
-    slot.score = null;
-    slot.isWinner = false;
-    slot.isLoser = false;
-  }
-
-  if (match.isFinal) {
-    state.champion = null;
-  }
-  if (match.isThirdPlace) {
-    state.thirdPlaceFinisher = null;
-  }
-
-  if (state.thirdPlace && match.roundIndex === state.rounds.length - 2) {
-    state.thirdPlace.slotA.player = null;
-    state.thirdPlace.slotB.player = null;
-    state.thirdPlace.slotA.score = null;
-    state.thirdPlace.slotB.score = null;
-    state.thirdPlace.locked = false;
-    state.thirdPlace.slotA.isWinner = false;
-    state.thirdPlace.slotB.isWinner = false;
-    state.thirdPlaceFinisher = null;
-  }
-
-  return state;
-}
-
-export function cloneState(state: BracketState): BracketState {
-  return structuredClone(state);
 }
